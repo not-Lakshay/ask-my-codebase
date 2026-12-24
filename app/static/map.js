@@ -137,7 +137,7 @@ class DependencyMap {
     }
     ctx.setLineDash([])
     const size = n => Math.max(n.radius * Math.min(view.scale, 1.4), 2.5)
-    for (const n of this.nodes) {
+    for (const n of this.nodes.toSorted((a, b) => lit(a) - lit(b))) { // faded dots first, so they never cover the rest
       const mark = marks?.get(n.path)
       ctx.globalAlpha = lit(n) || mark ? 1 : .22
       ctx.beginPath(); ctx.arc(...at(n), size(n), 0, 7)

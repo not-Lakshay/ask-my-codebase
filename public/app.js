@@ -79,7 +79,8 @@ async function add(url) {
 
 // ---- Marks on the map ----
 
-function mark(marks, legend) { $('cycles').setAttribute('aria-pressed', 'false'); $('legend').textContent = legend; map.mark(marks) }
+let selected = null // what the impact shown on the map is about
+function mark(marks, legend) { selected = null; $('cycles').setAttribute('aria-pressed', 'false'); $('legend').textContent = legend; map.mark(marks) }
 function clearMarks() { mark(null, graph?.files.length ? MAP_LEGEND : '') }
 
 $('cycles').onclick = () => {
@@ -104,13 +105,22 @@ async function showImpact({ path, symbol }) {
   const strength = steps => Math.max(1 - (steps - 1) * .28, .3), marks = new Map()
   for (const r of results.toReversed()) marks.set(r.path, { color: 'heat', strength: strength(r.steps) })
   marks.set(path ?? symbol.path, { color: 'focus', strength: 1 })
-  mark(marks, `Blue is ${name}. Orange is what depends on it, paler with each step away.`)
+  const drawn = new Set(map.nodes.map(n => n.path)), files = new Set(results.map(r => r.path))
+  const hidden = [...files].filter(p => !drawn.has(p)).length
+  mark(marks, `Blue is ${name}. ` + (!files.size ? 'Nothing found depends on it.' : hidden === files.size ? 'Everything that depends on it is hidden.' : 'Orange is what depends on it, paler with each step away.'))
+  selected = { path, symbol }
 
   const direct = results.filter(r => r.steps === 1).length, inferred = results.filter(r => !r.confirmed).length
   const head = [el('h2', name)]
   if (symbol) head.push(el('a', `${symbol.path}:${symbol.start_line}`, { className: 'path', href: githubUrl(symbol.path, symbol.start_line, symbol.end_line), ...outside }))
   head.push(el('p', results.length ? `${direct} direct, ${results.length - direct} further away` : 'Nothing found that depends on this. Calls made through frameworks or dynamic code cannot be seen.'))
   if (inferred) head.push(el('p', `${inferred} inferred: a method with this name is called there, but on a value of unknown type, so it may be a different one.`, { className: 'dim' }))
+  if (hidden) {
+    const note = el('p', `${hidden === files.size ? `All ${hidden}` : `${hidden} of the ${files.size}`} files that depend on this are missing from the map. `, { className: 'dim' })
+    if ($('show-tests').checked) note.append(`It draws only the ${MAX_FILES} most connected files.`)
+    else note.append(el('button', 'Show tests and examples', { className: 'quiet', onclick: () => $('show-tests').click() }))
+    head.push(note)
+  }
   $('impact').replaceChildren(...head, ...Object.entries(Object.groupBy(results, r => r.steps)).flatMap(([steps, group]) => impactGroup(+steps, group, strength(+steps), !!path)))
 }
 
@@ -175,6 +185,7 @@ function renderSources() {
 function markCited(text) {
   const cited = [...text.matchAll(/\[(\d+(?:, ?\d+)*)\]/g)].flatMap(m => m[1].split(',')).map(n => sources[n - 1]?.path).filter(Boolean)
   if (!cited.length) return say('status', 'This answer cites no code, so treat it as a guess.', true)
+  if (!cited.some(p => map.nodes.some(n => n.path === p))) return $('legend').textContent = 'The files cited in the answer are not on the map.'
   mark(new Map(cited.map(p => [p, { color: 'focus', strength: 1 }])), 'Blue files are cited in the answer.')
 }
 
@@ -236,7 +247,11 @@ for (const [name, other] of [['ask', 'impact'], ['impact', 'ask']]) {
 }
 $('examples').append(...EXAMPLES.map(q => el('button', q, { className: 'quiet', onclick: () => { $('question').value = q; $('ask').requestSubmit() } })))
 $('repo').onchange = () => openRepo(repos.find(r => r.id === +$('repo').value))
-$('show-tests').onchange = drawGraph
+$('show-tests').onchange = () => {
+  const again = selected
+  drawGraph()
+  if (again) showImpact(again)
+}
 $('fit').onclick = () => { map.userMoved = false; map.fit() }
 $('manage').onclick = () => $('repos-dialog').showModal()
 $('close').onclick = () => $('repos-dialog').close()

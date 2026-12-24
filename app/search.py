@@ -85,5 +85,7 @@ def search(repo_id, question, k=6, mode="default"):
         return vector_search(repo_id, question)[:k]
     if mode == "keyword":
         return keyword_search(repo_id, question)[:k]
-    rows = fuse(vector_search(repo_id, question), keyword_search(repo_id, question))[:CANDIDATES]
-    return (rerank(question, rows) if mode == "rerank" and rows else rows)[:k]
+    rows = vector_search(repo_id, question)
+    if mode in ("hybrid", "hybrid + rerank"):
+        rows = fuse(rows, keyword_search(repo_id, question))[:CANDIDATES]
+    return (rerank(question, rows) if mode.endswith("rerank") and rows else rows)[:k]

@@ -42,8 +42,8 @@ def is_right(chunk, question):
 def retrieval():
     repos = {"fixed windows": build(False), "functions": build(True)}
     setups = [("fixed windows", "vector"), ("functions", "vector"), ("functions", "keyword"),
-              ("functions", "hybrid"), ("functions", "rerank"), ("functions", "default")]
-    search(repos["functions"], "warm up", mode="rerank")  # load models before timing anything
+              ("functions", "hybrid"), ("functions", "hybrid + rerank"), ("functions", "vector + rerank"), ("functions", "default")]
+    search(repos["functions"], "warm up", mode="vector + rerank")  # load models before timing anything
     table = ["| Asking by | Chunks | Search | Right in top 1 | Right in top 5 | MRR | Average time |", "|---|---|---|---|---|---|---|"]
     for by, chunks, mode in [("meaning", *s) for s in setups] + [("name", *s) for s in setups[1:]]:
         ranks, started = [], time.perf_counter()

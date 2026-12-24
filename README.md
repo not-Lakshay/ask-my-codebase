@@ -33,17 +33,19 @@ Settings are environment variables: `CHAT_MODEL`, `EMBED_MODEL`, `OLLAMA_URL`, `
 
 | Asking by | Chunks | Search | Right in top 1 | Right in top 5 | MRR | Average time |
 |---|---|---|---|---|---|---|
-| meaning | fixed windows | vector | 6/30 | 21/30 | 0.40 | 67 ms |
-| meaning | functions | vector | 17/30 | 28/30 | 0.69 | 48 ms |
+| meaning | fixed windows | vector | 6/30 | 21/30 | 0.40 | 60 ms |
+| meaning | functions | vector | 17/30 | 28/30 | 0.69 | 57 ms |
 | meaning | functions | keyword | 2/30 | 11/30 | 0.19 | 7 ms |
-| meaning | functions | hybrid | 9/30 | 21/30 | 0.48 | 57 ms |
-| meaning | functions | rerank | 12/30 | 21/30 | 0.53 | 1122 ms |
-| meaning | functions | default | 17/30 | 28/30 | 0.69 | 72 ms |
-| name | functions | vector | 13/30 | 28/30 | 0.64 | 59 ms |
+| meaning | functions | hybrid | 9/30 | 21/30 | 0.48 | 79 ms |
+| meaning | functions | hybrid + rerank | 12/30 | 21/30 | 0.53 | 714 ms |
+| meaning | functions | vector + rerank | 12/30 | 20/30 | 0.52 | 829 ms |
+| meaning | functions | default | 17/30 | 28/30 | 0.69 | 60 ms |
+| name | functions | vector | 13/30 | 28/30 | 0.64 | 53 ms |
 | name | functions | keyword | 14/30 | 26/30 | 0.61 | 1 ms |
-| name | functions | hybrid | 17/30 | 27/30 | 0.72 | 50 ms |
-| name | functions | rerank | 24/30 | 30/30 | 0.88 | 1092 ms |
-| name | functions | default | 26/30 | 30/30 | 0.92 | 95 ms |
+| name | functions | hybrid | 17/30 | 27/30 | 0.72 | 70 ms |
+| name | functions | hybrid + rerank | 24/30 | 30/30 | 0.88 | 763 ms |
+| name | functions | vector + rerank | 21/30 | 28/30 | 0.80 | 731 ms |
+| name | functions | default | 26/30 | 30/30 | 0.92 | 79 ms |
 
 **Answers:** does the final answer cite the right function?
 
@@ -56,7 +58,7 @@ Settings are environment variables: `CHAT_MODEL`, `EMBED_MODEL`, `OLLAMA_URL`, `
 
 This is a small test: a difference of two or three could be luck. "Default" is what the app uses. Times are from the laptop below.
 
-Keyword search and reranking are common advice, but made plain-English questions worse here, so the app does not use them. It searches by meaning, and looks names up directly in its table of functions.
+Keyword search ("hybrid" mixes it with vector search) and reranking are common advice. On plain-English questions each made results worse on its own: from 28 right in the top 5 to 21 with keyword search, and to 20 with reranking. So the app uses neither. It searches by meaning, and looks names up directly in its table of functions.
 
 Switching the parser from Python's own to tree-sitter left the search scores [unchanged](evals/results/retrieval-before-tree-sitter.md). Run it yourself with `uv run python -m evals.run retrieval` or `answers`.
 

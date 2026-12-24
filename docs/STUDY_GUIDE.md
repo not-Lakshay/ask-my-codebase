@@ -59,7 +59,7 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 
 **Cut at functions, not every N lines.** A fixed window often holds half of one function and half of another, so its vector means neither. This was the biggest improvement in the whole project.
 
-**No keyword search or reranking.** Both are standard advice, both were built, and both lost on plain-English questions. Likely reasons: question words like "request" and "response" appear all over Flask, and Postgres does not weigh rare words more. The reranker is small and was trained on web pages, not code. They did help with exact names, but looking names up in the symbol table does that job without the wait.
+**No keyword search or reranking.** Both are standard advice, both were built, and each one, added on its own, made plain-English questions worse. Likely reasons: question words like "request" and "response" appear all over Flask, and Postgres does not weigh rare words more. The reranker is small and general-purpose, not made for code. They did help with exact names, but looking names up in the symbol table does that job without the wait.
 
 **Postgres for everything.** Vectors, graph, job queue and cache share one database. A separate vector database and Redis would mean more parts to run and to keep in step. When a file is deleted, its chunks, functions and links go with it in the same transaction.
 
@@ -85,17 +85,19 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 
 | Asking by | Chunks | Search | Right in top 1 | Right in top 5 | MRR | Average time |
 |---|---|---|---|---|---|---|
-| meaning | fixed windows | vector | 6/30 | 21/30 | 0.40 | 67 ms |
-| meaning | functions | vector | 17/30 | 28/30 | 0.69 | 48 ms |
+| meaning | fixed windows | vector | 6/30 | 21/30 | 0.40 | 60 ms |
+| meaning | functions | vector | 17/30 | 28/30 | 0.69 | 57 ms |
 | meaning | functions | keyword | 2/30 | 11/30 | 0.19 | 7 ms |
-| meaning | functions | hybrid | 9/30 | 21/30 | 0.48 | 57 ms |
-| meaning | functions | rerank | 12/30 | 21/30 | 0.53 | 1122 ms |
-| meaning | functions | default | 17/30 | 28/30 | 0.69 | 72 ms |
-| name | functions | vector | 13/30 | 28/30 | 0.64 | 59 ms |
+| meaning | functions | hybrid | 9/30 | 21/30 | 0.48 | 79 ms |
+| meaning | functions | hybrid + rerank | 12/30 | 21/30 | 0.53 | 714 ms |
+| meaning | functions | vector + rerank | 12/30 | 20/30 | 0.52 | 829 ms |
+| meaning | functions | default | 17/30 | 28/30 | 0.69 | 60 ms |
+| name | functions | vector | 13/30 | 28/30 | 0.64 | 53 ms |
 | name | functions | keyword | 14/30 | 26/30 | 0.61 | 1 ms |
-| name | functions | hybrid | 17/30 | 27/30 | 0.72 | 50 ms |
-| name | functions | rerank | 24/30 | 30/30 | 0.88 | 1092 ms |
-| name | functions | default | 26/30 | 30/30 | 0.92 | 95 ms |
+| name | functions | hybrid | 17/30 | 27/30 | 0.72 | 70 ms |
+| name | functions | hybrid + rerank | 24/30 | 30/30 | 0.88 | 763 ms |
+| name | functions | vector + rerank | 21/30 | 28/30 | 0.80 | 731 ms |
+| name | functions | default | 26/30 | 30/30 | 0.92 | 79 ms |
 
 *Top 5* is how often the right function is among the first five results. *MRR* rewards being higher up: first place scores 1, second 1/2, third 1/3.
 
@@ -109,7 +111,7 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 **Four findings worth telling:**
 
 1. *Cutting at functions* took plain-English search from 21 to 28 of 30.
-2. *Reranking* took it back down to 21, and made each search about 20 times slower.
+2. *Two popular upgrades each made it worse*, tested separately. Mixing in keyword search took it from 28 to 21. Reranking the vector results took it from 28 to 20, and made each search over 10 times slower. Doing both gave 21, so reranking did not repair the damage either.
 3. *The agent made things up.* In the first version it chose when to search. On 4 of 30 questions it skipped searching and answered from memory, and scored 22. Now it always starts with real search results, and scores 28.
 4. *Search alone cannot answer "what calls X?"* Quick mode got 5 of 10, and once named a function that does not exist. The agent looks callers up in the graph, and got 8. One of its 2 misses named the right caller but did not cite it properly.
 
@@ -150,6 +152,6 @@ Changing something and watching what happens teaches more than reading. Predict 
 You are ready when you can do these without looking:
 
 - Draw both flows on paper.
-- Explain why reranking was removed, with the numbers.
+- Explain why keyword search and reranking are not used, with the number for each.
 - Explain the difference between confirmed and inferred, with an example.
 - Name three weaknesses, and how you would fix each.
