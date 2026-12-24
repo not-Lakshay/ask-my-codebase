@@ -1,7 +1,8 @@
 const $ = id => document.getElementById(id)
+const TRY = ['pallets/flask', 'expressjs/express', 'pallets/click']
 const EXAMPLES = ['What does this project do?', 'Where does the program start?', 'How are errors handled?']
 const TESTS = /(^|\/)(tests?|__tests__|examples?|benchmarks?|docs)\/|(^|\/)test_|[._](test|spec)\./
-const MAP_LEGEND = 'Each dot is a file; bigger means more files use it. Lines join files that use each other, dashed when inferred.'
+const MAP_LEGEND = 'Each town is a file, bigger when more files use it. Each country is a folder. Roads join files that use each other, dashed when inferred.'
 
 let repos = [], repo = null, graph = null, sources = []
 const map = new DependencyMap($('map'), path => path ? showImpact({ path }) : clearMarks())
@@ -23,59 +24,191 @@ async function api(path, body) {
 }
 const getJson = async path => (await api(path)).json()
 
-function githubUrl(path, start, end = start) {
-  return `${repo.url}/blob/${repo.commit}/${path.split('/').map(encodeURIComponent).join('/')}#L${start}-L${end}`
-}
-const outside = { target: '_blank', rel: 'noopener' }
+const nameOf = r => r.url.replace(/^https:\/\/github\.com\/|^upload:/, ''), uploaded = r => r.url.startsWith('upload:')
+const busy = r => ['queued', 'running'].includes(r.status)
+const codeLink = (text, path, start, end = start) => el('button', text, { type: 'button', className: 'link path', title: `Open ${path}`, onclick: () => openCode(path, start, end) })
 
-// ---- Repos ----
+// ---- Start page ----
+
+const cards = new Map() // repo id -> its card, kept so that polling does not redraw every map
+let poll
 
 async function loadRepos() {
+  clearTimeout(poll)
   repos = await getJson('/api/repos')
-  const busy = r => ['queued', 'running'].includes(r.status), ready = repos.filter(r => r.commit)
-  $('repos').replaceChildren(...repos.map(r => {
-    const failed = r.status === 'failed'
-    const note = busy(r) ? r.progress || 'Waiting' : failed ? r.progress : `${r.files} files`
-    const update = el('button', 'Update', { className: 'quiet', disabled: busy(r), ariaLabel: 'Update ' + r.url, onclick: () => add(r.url) })
-    return el('li', '', {}, el('div', '', {}, r.url.replace('https://github.com/', ''), el('p', note, { className: failed ? 'dim bad' : 'dim' })), update)
+  $('no-projects').hidden = repos.length > 0
+  $('cards').replaceChildren(...repos.toReversed().map(r => {
+    const card = cards.get(r.id) ?? makeCard(r)
+    cards.set(r.id, card)
+    updateCard(card, r)
+    return card.item
   }))
-  $('repo').hidden = !ready.length
-  $('repo').replaceChildren(...ready.map(r => el('option', r.url.replace('https://github.com/', ''), { value: r.id })))
-  const current = ready.find(r => r.id === repo?.id) ?? ready[0]
-  if (current) $('repo').value = current.id
-  if (current && (current.id !== repo?.id || current.commit !== repo.commit)) await openRepo(current)
-  if (!ready.length) {
-    $('empty').hidden = false
-    $('empty').textContent = repos.some(busy) ? 'Reading the code. The map appears when it is done.' : 'Add a GitHub repo to see its map.'
-    if (!repos.length) $('repos-dialog').showModal()
+  if (repo) { // the open project may have been updated meanwhile
+    const now = repos.find(r => r.id === repo.id)
+    if (now && now.commit !== repo.commit) await openRepo(now)
   }
-  if (repos.some(busy)) setTimeout(() => loadRepos().catch(e => say('repo-status', e.message, true)), 1000)
+  if (repos.some(busy)) poll = setTimeout(() => loadRepos().catch(e => say('repo-status', e.message, true)), 1000)
+}
+
+function makeCard(r) {
+  const card = { picture: el('canvas', '', { ariaHidden: 'true' }), about: el('p', '', { className: 'dim' }), bar: el('progress', '', { ariaLabel: 'Progress' }) }
+  card.open = el('button', nameOf(r), { className: 'open', onclick: () => { location.hash = r.id } })
+  card.update = el('button', 'Update', { className: 'link', ariaLabel: `Update ${nameOf(r)}`, onclick: () => add(r.url) })
+  card.remove = el('button', 'Remove', { className: 'link', ariaLabel: `Remove ${nameOf(r)}`, onclick: () => remove(r) })
+  card.item = el('li', '', {}, card.picture, el('div', '', { className: 'about' }, card.open, card.about, card.bar, el('div', '', { className: 'row' }, card.update, card.remove)))
+  card.map = new DependencyMap(card.picture)
+  card.map.tint = r.id
+  return card
+}
+
+function updateCard(card, r) {
+  const [, n, total] = r.progress.match(/file (\d+) of (\d+)/) ?? []
+  card.open.disabled = !r.commit
+  card.remove.hidden = !!window.DEMO || busy(r)
+  card.update.hidden = card.remove.hidden || uploaded(r) && r.status !== 'failed'
+  card.update.textContent = r.status === 'failed' ? 'Try again' : 'Update'
+  card.about.textContent = busy(r) ? r.progress || 'Waiting to be read' : r.status === 'failed' ? /repository .*not found|could not read username/is.test(r.progress) ? 'GitHub has no public project at this address.' : r.progress : `${r.files} files${uploaded(r) ? ', uploaded' : ''}`
+  card.about.classList.toggle('bad', r.status === 'failed')
+  card.bar.hidden = !busy(r)
+  if (n) { card.bar.max = total; card.bar.value = n } else card.bar.removeAttribute('value')
+  if (!r.commit || card.commit === r.commit) return
+  card.commit = r.commit
+  getJson(`/api/repos/${r.id}/graph`).then(g => {
+    const files = withoutTests(g.files)
+    card.map.setData(files.length ? files : g.files, g.links)
+  }).catch(() => { card.commit = null }) // try again next time
+}
+
+async function adding(work) {
+  try { await work(); await loadRepos() }
+  catch (e) { say('repo-status', e.message, true) }
+}
+const add = url => adding(async () => { await api('/api/repos', { url }); $('url').value = ''; say('repo-status', '') })
+
+const remove = r => confirm(`Remove ${nameOf(r)}? Its map and answers are deleted from this app. The original is not touched.`) && adding(async () => {
+  const response = await fetch(`/api/repos/${r.id}`, { method: 'DELETE' })
+  if (!response.ok) throw new Error((await response.json()).detail)
+  cards.delete(r.id)
+  say('repo-status', '')
+})
+
+// Sends a zip as it is, or the text files of a folder. files: [{ path, file }]
+const upload = (name, files) => adding(async () => {
+  say('repo-status', `Reading ${name}…`)
+  const rules = await getJson('/api/upload-rules'), skip = new RegExp(rules.skip), zip = files.length === 1 && /\.zip$/i.test(files[0].path)
+  if (!zip) files = files.filter(f => rules.endings.some(e => f.path.endsWith(e)) && !skip.test(f.path) && f.file.size <= rules.max_file_bytes)
+  if (!files.length) throw new Error(`No code or text files were found in ${name}.`)
+  if (files.reduce((sum, f) => sum + f.file.size, 0) > rules.max_bytes) throw new Error(`${name} is over the limit of ${rules.max_bytes / 1e6} MB.`)
+  const body = zip ? files[0].file : JSON.stringify(Object.fromEntries(await Promise.all(files.map(async f => [f.path, await f.file.text()]))))
+  const r = await fetch('/api/uploads?' + new URLSearchParams({ name: name.replace(/\.zip$/i, '') }), { method: 'PUT', headers: { 'Content-Type': zip ? 'application/zip' : 'application/json' }, body })
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'The upload failed.')
+  say('repo-status', '')
+})
+
+$('add').onsubmit = event => { event.preventDefault(); add($('url').value) }
+$('pick-folder').onclick = () => $('folder').click()
+$('pick-zip').onclick = () => $('zip').click()
+$('folder').onchange = $('zip').onchange = event => {
+  const files = [...event.target.files].map(file => ({ path: file.webkitRelativePath || file.name, file }))
+  event.target.value = '' // so that choosing the same one again counts as a change
+  if (files.length) upload(files[0].path.split('/')[0], files)
+}
+for (const type of ['dragenter', 'dragover', 'dragleave', 'drop']) addEventListener(type, event => {
+  event.preventDefault() // also stops the browser from opening a file dropped beside the box
+  $('drop').classList.toggle('over', type === 'dragenter' || type === 'dragover')
+})
+addEventListener('drop', async event => {
+  const entries = [...event.dataTransfer.items].map(i => i.webkitGetAsEntry()).filter(Boolean) // must be read before any await
+  if (!entries.length || window.DEMO || document.body.dataset.view !== 'home') return
+  say('repo-status', `Reading ${entries[0].name}…`)
+  try { upload(entries[0].name, (await Promise.all(entries.map(filesIn))).flat()) }
+  catch { say('repo-status', 'That could not be read. Try the button instead.', true) }
+})
+
+async function filesIn(entry) {
+  const path = entry.fullPath.slice(1)
+  if (entry.isFile) return [{ path, file: await new Promise((yes, no) => entry.file(yes, no)) }]
+  if (/^(node_modules|\.git|\.?venv|site-packages)$/.test(entry.name)) return []
+  const reader = entry.createReader(), found = []
+  for (let some; (some = await new Promise((yes, no) => reader.readEntries(yes, no))).length;) found.push(...some) // it hands out 100 at a time
+  return (await Promise.all(found.map(filesIn))).flat()
+}
+
+// ---- One project ----
+
+async function show() {
+  const id = +location.hash.slice(1), next = repos.find(r => r.id === id && r.commit)
+  document.body.dataset.view = next ? 'work' : 'home'
+  document.title = next ? `${nameOf(next)} · Codebase Intelligence` : 'Codebase Intelligence'
+  scrollTo(0, 0)
+  if (!next) { repo = null; return }
+  if (next.id !== repo?.id) await openRepo(next)
 }
 
 async function openRepo(next) {
   repo = next
-  resetAnswer()
-  graph = await getJson(`/api/repos/${repo.id}/graph`)
-  $('impact').replaceChildren(el('p', 'Pick a file on the map, or search for a function, to see what depends on it.', { className: 'dim' }))
+  resetAnswer(); $('code').hidden = true; $('examples').hidden = false; $('question').value = ''; $('find').value = ''; $('matches').replaceChildren()
+  $('name').textContent = nameOf(repo)
+  $('size').textContent = ''
+  if (window.DEMO) await openDemo(repo.id)
+  const loaded = await getJson(`/api/repos/${next.id}/graph`)
+  if (repo !== next) return // left again while it was loading
+  graph = loaded
+  $('size').textContent = `${repo.files} files, ${graph.links.length} connections between them`
   $('show-tests').checked = graph.files.every(f => TESTS.test(f.path))
+  openTab('ask')
   drawGraph()
 }
 
+const withoutTests = files => files.filter(f => !TESTS.test(f.path))
+
+function showMostUsed() {
+  const top = map.nodes.toSorted((a, b) => b.users - a.users).slice(0, 8).filter(n => n.users)
+  $('impact').replaceChildren(el('p', 'Click a file on the map, or search for a function, to see what depends on it.', { className: 'dim' }))
+  if (!top.length) return
+  $('impact').append(el('h2', 'Files the rest relies on most'), ...top.map(n => {
+    const bar = el('i')
+    bar.style.setProperty('--land', `var(--${map.landOf(n.country)})`)
+    bar.style.setProperty('--share', n.users / top[0].users * 100 + '%')
+    return el('button', '', { className: 'most', onclick: () => showImpact({ path: n.path }) }, el('span', n.label, { className: 'path' }), el('span', `${n.users} ${n.users === 1 ? 'file' : 'files'}`), bar)
+  }))
+}
+
 function drawGraph() {
-  const files = graph.files.filter(f => $('show-tests').checked || !TESTS.test(f.path)), shown = new Set(files.map(f => f.id))
+  const files = $('show-tests').checked ? graph.files : withoutTests(graph.files), shown = new Set(files.map(f => f.id))
   graph.shownCycles = graph.cycles.filter(c => c.every(id => shown.has(id)))
   $('cycles').hidden = !graph.shownCycles.length
   $('cycles').textContent = `Circular imports: ${graph.shownCycles.length}`
   $('empty').hidden = files.length > 0
   $('empty').textContent = 'No dependencies found. The map covers Python and JavaScript files.'
-  clearMarks()
+  map.tint = repo.id
   map.setData(files, graph.links)
+  clearMarks()
+  showMostUsed()
 }
 
-async function add(url) {
-  try { await api('/api/repos', { url }); $('url').value = ''; say('repo-status', ''); await loadRepos() }
-  catch (e) { say('repo-status', e.message, true) }
+// ---- Code viewer ----
+
+let latestCode = 0
+async function openCode(path, start = 1, end = start) {
+  const mine = ++latestCode
+  let text, failed
+  try { text = (await getJson(`/api/repos/${repo.id}/file?` + new URLSearchParams({ path }))).text } catch (e) { failed = e.message }
+  if (mine !== latestCode) return
+  const lines = failed ? 0 : text.split('\n').length
+  $('code').hidden = false
+  $('code-title').textContent = path
+  $('code-link').hidden = uploaded(repo)
+  $('code-link').href = `${repo.url}/blob/${repo.commit}/${path.split('/').map(encodeURIComponent).join('/')}#L${start}-L${end}`
+  $('code-text').textContent = failed ?? text
+  $('code-numbers').textContent = Array.from({ length: lines }, (_, i) => i + 1).join('\n')
+  $('code-mark').style.top = 12 + (start - 1) * 20 + 'px' // 12 and 20 match the padding and line height in style.css
+  $('code-mark').style.height = failed ? 0 : (end - start + 1) * 20 + 'px'
+  $('code-body').scrollTo(0, Math.max(0, (start - 5) * 20))
+  $('code-body').focus({ preventScroll: true })
 }
+$('code-close').onclick = () => { $('code').hidden = true }
+addEventListener('keydown', e => { if (e.key === 'Escape') $('code').hidden = true })
 
 // ---- Marks on the map ----
 
@@ -107,18 +240,19 @@ async function showImpact({ path, symbol }) {
   marks.set(path ?? symbol.path, { color: 'focus', strength: 1 })
   const drawn = new Set(map.nodes.map(n => n.path)), files = new Set(results.map(r => r.path))
   const hidden = [...files].filter(p => !drawn.has(p)).length
-  mark(marks, `Blue is ${name}. ` + (!files.size ? 'Nothing found depends on it.' : hidden === files.size ? 'Everything that depends on it is hidden.' : 'Orange is what depends on it, paler with each step away.'))
+  mark(marks, `Blue is ${name}. ` + (!files.size ? 'Nothing found depends on it.' : hidden === files.size ? 'Everything that depends on it is hidden.' : 'Red is what depends on it, paler with each step away.'))
   selected = { path, symbol }
 
   const direct = results.filter(r => r.steps === 1).length, inferred = results.filter(r => !r.confirmed).length
-  const head = [el('h2', name)]
-  if (symbol) head.push(el('a', `${symbol.path}:${symbol.start_line}`, { className: 'path', href: githubUrl(symbol.path, symbol.start_line, symbol.end_line), ...outside }))
+  const head = [el('h2', name.split('/').pop())]
+  if (symbol) head.push(codeLink(`${symbol.path}:${symbol.start_line}`, symbol.path, symbol.start_line, symbol.end_line))
+  else head.push(codeLink('Read this file', path))
   head.push(el('p', results.length ? `${direct} direct, ${results.length - direct} further away` : 'Nothing found that depends on this. Calls made through frameworks or dynamic code cannot be seen.'))
   if (inferred) head.push(el('p', `${inferred} inferred: a method with this name is called there, but on a value of unknown type, so it may be a different one.`, { className: 'dim' }))
   if (hidden) {
-    const note = el('p', `${hidden === files.size ? `All ${hidden}` : `${hidden} of the ${files.size}`} files that depend on this are missing from the map. `, { className: 'dim' })
+    const note = el('p', `${hidden === files.size ? hidden === 1 ? 'The only' : `All ${hidden}` : `${hidden} of the ${files.size}`} ${files.size === 1 ? 'file that depends on this is' : 'files that depend on this are'} missing from the map. `, { className: 'dim' })
     if ($('show-tests').checked) note.append(`It draws only the ${MAX_FILES} most connected files.`)
-    else note.append(el('button', 'Show tests and examples', { className: 'quiet', onclick: () => $('show-tests').click() }))
+    else note.append(el('button', 'Show tests and examples', { className: 'link', onclick: () => $('show-tests').click() }))
     head.push(note)
   }
   $('impact').replaceChildren(...head, ...Object.entries(Object.groupBy(results, r => r.steps)).flatMap(([steps, group]) => impactGroup(+steps, group, strength(+steps), !!path)))
@@ -129,13 +263,13 @@ function impactGroup(steps, group, strength, wholeFiles) {
   title.style.setProperty('--strength', strength)
   const how = r => wholeFiles ? (steps > 1 ? `uses ${r.uses}` : '') : `${r.symbol ?? 'File-level code'} uses ${r.uses}`
   const list = el('ul'), row = r => el('li', '', {},
-    el('a', `${r.path}:${r.line}`, { className: 'path', href: githubUrl(r.path, r.line), ...outside }),
+    codeLink(`${r.path}:${r.line}`, r.path, r.line),
     ...r.confirmed ? [] : [el('span', 'Inferred', { className: 'tag' })],
     el('div', how(r), { className: 'dim' }),
     el('code', r.code))
   list.append(...group.slice(0, 15).map(row))
   if (group.length <= 15) return [title, list]
-  const more = el('button', `Show ${group.length - 15} more`, { className: 'quiet', onclick: () => { list.append(...group.slice(15).map(row)); more.remove() } })
+  const more = el('button', `Show ${group.length - 15} more`, { className: 'link', onclick: () => { list.append(...group.slice(15).map(row)); more.remove() } })
   return [title, list, more]
 }
 
@@ -170,7 +304,7 @@ function renderAnswer(text) {
     if (/^#+ /.test(part)) return el('strong', part.replace(/^#+ /, ''))
     if (/^\[\d/.test(part)) return part.match(/\d+/g).map(n => {
       const s = sources[n - 1]
-      return s ? el('a', `[${n}]`, { href: githubUrl(s.path, s.start_line, s.end_line), title: s.path, ...outside }) : `[${n}]`
+      return s ? codeLink(`[${n}]`, s.path, s.start_line, s.end_line) : `[${n}]`
     })
     return part
   }))
@@ -178,7 +312,7 @@ function renderAnswer(text) {
 
 function renderSources() {
   $('sources').replaceChildren(...sources.map((s, i) => el('details', '', {},
-    el('summary', `[${i + 1}] ${s.path}:${s.start_line}-${s.end_line} `, { className: 'path' }, el('a', 'GitHub', { href: githubUrl(s.path, s.start_line, s.end_line), ...outside })),
+    el('summary', `[${i + 1}] ${s.path}:${s.start_line}-${s.end_line} `, { className: 'path' }, codeLink('Open', s.path, s.start_line, s.end_line)),
     el('pre', s.content))))
 }
 
@@ -196,8 +330,7 @@ const STEPS = {
 
 $('ask').onsubmit = async event => {
   event.preventDefault()
-  if (!repo) return say('status', 'Add a repo first, then wait until it has been read.', true)
-  const button = $('ask').querySelector('button'), asked = repo
+  const button = $('ask').querySelector('.row > button'), asked = repo
   let text = ''
   resetAnswer(); clearMarks()
   $('examples').hidden = true
@@ -207,7 +340,7 @@ $('ask').onsubmit = async event => {
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = '', finished = false
     for (let r; !(r = await reader.read()).done;) {
-      if (repo !== asked) return reader.cancel() // switched to another repo meanwhile
+      if (repo !== asked) return reader.cancel() // switched to another project meanwhile
       const lines = (buffer + r.value).split('\n')
       buffer = lines.pop()
       for (const e of lines.map(line => JSON.parse(line))) {
@@ -245,42 +378,57 @@ for (const [name, other] of [['ask', 'impact'], ['impact', 'ask']]) {
   $(`tab-${name}`).onclick = () => openTab(name)
   $(`tab-${name}`).onkeydown = e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { openTab(other); $(`tab-${other}`).focus() } }
 }
-$('examples').append(...EXAMPLES.map(q => el('button', q, { className: 'quiet', onclick: () => { $('question').value = q; $('ask').requestSubmit() } })))
-$('repo').onchange = () => openRepo(repos.find(r => r.id === +$('repo').value))
+function suggest(questions) {
+  $('examples').replaceChildren(...questions.map(q => el('button', q, { onclick: () => { $('question').value = q; $('ask').requestSubmit() } })))
+}
+suggest(EXAMPLES)
+$('tries').append(...TRY.map(name => el('button', name, { className: 'link', onclick: () => add(`https://github.com/${name}`) })))
 $('show-tests').onchange = () => {
   const again = selected
   drawGraph()
   if (again) showImpact(again)
 }
 $('fit').onclick = () => { map.userMoved = false; map.fit() }
-$('manage').onclick = () => $('repos-dialog').showModal()
-$('close').onclick = () => $('repos-dialog').close()
-$('add').onsubmit = event => { event.preventDefault(); add($('url').value) }
+const narrow = matchMedia('(max-width: 860px)'), makeRoom = () => { map.left = narrow.matches ? 0 : 432; map.fit() }
+narrow.onchange = makeRoom
+makeRoom()
+addEventListener('hashchange', () => show().catch(e => say('status', e.message, true)))
 
 // ---- Hosted demo: no server, so it replays what evals/build_demo.py saved ----
 
 async function demoApi(path, body) {
-  const load = name => demoApi[name] ??= fetch(`${name}.json`).then(r => r.json())
-  const { repo, graph, symbols, answers } = await load('demo'), url = new URL(path, location), q = url.searchParams
-  if (body) {
-    const a = answers.find(a => a.question === body.question && a.mode === body.mode)
-    const events = [...a.steps, { type: 'sources', sources: a.sources }, { type: 'token', text: a.text }, { type: 'done', total_ms: a.total_ms }]
-    return new Response(events.map(e => JSON.stringify(e) + '\n').join(''))
-  }
-  if (path === '/api/repos') return Response.json([repo])
+  const load = name => demoApi[name] ??= fetch(`demo/${name}.json`).then(r => r.json())
+  const url = new URL(path, location), q = url.searchParams, id = body?.repo_id ?? url.pathname.split('/')[3]
+  if (path === '/api/repos') return Response.json(await load('projects'))
   if (path === '/api/stats') return Response.json({ requests: 0 })
-  if (url.pathname.endsWith('/graph')) return Response.json(graph)
+  if (url.pathname.endsWith('/graph')) return Response.json(await load(`${id}-graph`))
+  if (url.pathname.endsWith('/file')) {
+    const text = (await load(`${id}-files`))[q.get('path')]
+    if (text == null) throw new Error('This file is not part of the recorded demo.')
+    return Response.json({ text })
+  }
+  if (url.pathname.endsWith('/impact')) return Response.json((await load(`${id}-impact`))[q.get('path') ?? q.get('symbol_id')] ?? [])
+  const { symbols, answers } = await load(id)
   if (url.pathname.endsWith('/symbols')) return Response.json(symbols.filter(s => s.qualname.toLowerCase().includes(q.get('q').toLowerCase())).sort((a, b) => a.qualname.length - b.qualname.length).slice(0, 20))
-  return Response.json((await load('impact'))[q.get('path') ?? q.get('symbol_id')] ?? [])
+  if (path === '/answers') return Response.json(answers)
+  const a = answers.find(a => a.question === body.question && a.mode === body.mode)
+  const events = [...a.steps, { type: 'sources', sources: a.sources }, { type: 'token', text: a.text }, { type: 'done', total_ms: a.total_ms }]
+  return new Response(events.map(e => JSON.stringify(e) + '\n').join(''))
 }
 
-async function setUpDemo() {
-  const { answers } = await demoApi.demo, questions = [...new Set(answers.map(a => a.question))]
-  $('question').replaceWith(el('select', '', { id: 'question', ariaLabel: 'Question' }, ...questions.map(q => el('option', q))))
-  $('manage').hidden = $('examples').hidden = true
+async function openDemo(id) {
+  const questions = [...new Set((await (await demoApi('/answers', { repo_id: id })).json()).map(a => a.question))]
+  $('question').replaceChildren(...questions.map(q => el('option', q)))
+  suggest(questions.slice(0, 5))
+}
+
+if (window.DEMO) {
+  $('question').replaceWith(el('select', '', { id: 'question', ariaLabel: 'Question' }))
+  $('adding').hidden = true
   $('note').hidden = false
   $('note').textContent = window.DEMO
+  $('projects-title').textContent = 'Projects to explore'
 }
 
-loadRepos().then(() => window.DEMO && setUpDemo()).catch(e => say('status', e.message, true))
+loadRepos().then(show).catch(e => say(window.DEMO ? 'note' : 'repo-status', e.message, true))
 loadStats().catch(() => {})

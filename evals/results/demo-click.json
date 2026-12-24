@@ -1,0 +1,532 @@
+[
+ {
+  "question": "How does a decorated function become a command?",
+  "mode": "rag",
+  "total_ms": 5211,
+  "text": "A decorated function becomes a `Command` instance through the `command` decorator defined in `src/click/decorators.py`. When applied to a callable, the decorator extracts parameters (like options and arguments) from the function's metadata (`__click_params__`) and combines them with any explicitly provided attributes. If no explicit name is given, it derives one from the function's name by converting underscores to dashes and stripping specific suffixes like `_command` or `_group` [1].\n\nThe core logic resides in the `decorator` function within `src/click/decorators.py`. It checks if the input function is already a `Command` instance to prevent double decoration. It then processes the `attrs` dictionary, popping out any \"params\" defined via decorators and appending them to a list of parameters. If the function lacks a help text, it defaults to the function's docstring [1]. Finally, it instantiates the specified command class (defaulting to `Command`) with these parameters, effectively transforming the raw function into a fully configured `Command` object that can be executed as a CLI utility or attached to a group [1].\n\nIf the decorator is used on a method within a `Group` class, the `command` method in `src/click/core.py` acts as a shortcut. It imports the `command` function from decorators and wraps it in another decorator that immediately registers the resulting command with the group using `add_command`, allowing for direct attachment without manual registration steps [5].",
+  "sources": [
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 164,
+    "end_line": 243,
+    "content": "def command(\n    name: str | _AnyCallable | None = None,\n    cls: type[CmdType] | None = None,\n    **attrs: t.Any,\n) -> Command | t.Callable[[_AnyCallable], Command | CmdType]:\n    r\"\"\"Creates a new :class:`Command` and uses the decorated function as\n    callback.  This will also automatically attach all decorated\n    :func:`option`\\s and :func:`argument`\\s as parameters to the command.\n\n    The name of the command defaults to the name of the function, converted to\n    lowercase, with underscores ``_`` replaced by dashes ``-``, and the suffixes\n    ``_command``, ``_cmd``, ``_group``, and ``_grp`` are removed. For example,\n    ``init_data_command`` becomes ``init-data``.\n\n    All keyword arguments are forwarded to the underlying command class.\n    For the ``params`` argument, any decorated params are appended to\n    the end of the list.\n\n    Once decorated the function turns into a :class:`Command` instance\n    that can be invoked as a command line utility or be attached to a\n    command :class:`Group`.\n\n    :param name: The name of the command. Defaults to modifying the function's\n        name as described above.\n    :param cls: The command class to create. Defaults to :class:`Command`.\n\n    .. versionchanged:: 8.2\n        The suffixes ``_command``, ``_cmd``, ``_group``, and ``_grp`` are\n        removed when generating the name.\n\n    .. versionchanged:: 8.1\n        This decorator can be applied without parentheses.\n\n    .. versionchanged:: 8.1\n        The ``params`` argument can be used. Decorated params are\n        appended to the end of the list.\n    \"\"\"\n\n    func: t.Callable[[_AnyCallable], t.Any] | None = None\n\n    if callable(name):\n        func = name\n        name = None\n        assert cls is None, \"Use 'command(cls=cls)(callable)' to specify a class.\"\n        assert not attrs, \"Use 'command(**kwargs)(callable)' to provide arguments.\"\n\n    if cls is None:\n        cls = t.cast(\"type[CmdType]\", Command)\n\n    def decorator(f: _AnyCallable) -> CmdType:\n        if isinstance(f, Command):\n            raise TypeError(\"Attempted to convert a callback into a command twice.\")\n\n        attr_params = attrs.pop(\"params\", None)\n        params = attr_params if attr_params is not None else []\n\n        try:\n            decorator_params = f.__click_params__  # type: ignore\n        except AttributeError:\n            pass\n        else:\n            del f.__click_params__  # type: ignore\n            params.extend(reversed(decorator_params))\n\n        if attrs.get(\"help\") is None:\n            attrs[\"help\"] = f.__doc__\n\n        if t.TYPE_CHECKING:\n            assert cls is not None\n            assert not callable(name)\n\n        if name is not None:\n            cmd_name = name\n        else:\n            cmd_name = f.__name__.lower().replace(\"_\", \"-\")\n            cmd_left, sep, suffix = cmd_name.rpartition(\"-\")\n\n            if sep and suffix in {\"command\", \"cmd\", \"group\", \"grp\"}:\n                cmd_name = cmd_left\n"
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 132,
+    "end_line": 134,
+    "content": "# variant: no call, directly as decorator for a function.\n@t.overload\ndef command(name: _AnyCallable) -> Command: ..."
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 157,
+    "end_line": 161,
+    "content": "# variant: with optional string name, no cls argument provided.\n@t.overload\ndef command(\n    name: str | None = ..., cls: None = None, **attrs: t.Any\n) -> t.Callable[[_AnyCallable], Command]: ..."
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 147,
+    "end_line": 154,
+    "content": "# variant: name omitted, cls _must_ be a keyword argument, @command(cls=CommandCls, ...)\n@t.overload\ndef command(\n    name: None = None,\n    *,\n    cls: type[CmdType],\n    **attrs: t.Any,\n) -> t.Callable[[_AnyCallable], CmdType]: ..."
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Group.command",
+    "start_line": 2244,
+    "end_line": 2283,
+    "content": "    def command(\n        self, *args: t.Any, **kwargs: t.Any\n    ) -> t.Callable[[t.Callable[..., t.Any]], Command] | Command:\n        \"\"\"A shortcut decorator for declaring and attaching a command to\n        the group. This takes the same arguments as :func:`command` and\n        immediately registers the created command with this group by\n        calling :meth:`add_command`.\n\n        To customize the command class used, set the\n        :attr:`command_class` attribute.\n\n        .. versionchanged:: 8.1\n            This decorator can be applied without parentheses.\n\n        .. versionchanged:: 8.0\n            Added the :attr:`command_class` attribute.\n        \"\"\"\n        from .decorators import command\n\n        func: t.Callable[..., t.Any] | None = None\n\n        if args and callable(args[0]):\n            assert len(args) == 1 and not kwargs, (\n                \"Use 'command(**kwargs)(callable)' to provide arguments.\"\n            )\n            (func,) = args\n            args = ()\n\n        if self.command_class and kwargs.get(\"cls\") is None:\n            kwargs[\"cls\"] = self.command_class\n\n        def decorator(f: t.Callable[..., t.Any]) -> Command:\n            cmd: Command = command(*args, **kwargs)(f)\n            self.add_command(cmd)\n            return cmd\n\n        if func is not None:\n            return decorator(func)\n\n        return decorator"
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 137,
+    "end_line": 144,
+    "content": "# variant: with positional name and with positional or keyword cls argument:\n# @command(namearg, CommandCls, ...) or @command(namearg, cls=CommandCls, ...)\n@t.overload\ndef command(\n    name: str | None,\n    cls: type[CmdType],\n    **attrs: t.Any,\n) -> t.Callable[[_AnyCallable], CmdType]: ..."
+   }
+  ],
+  "steps": [],
+  "in": 1552,
+  "out": 308
+ },
+ {
+  "question": "How does a decorated function become a command?",
+  "mode": "agent",
+  "total_ms": 4827,
+  "text": "A decorated function becomes a command through the `@command` decorator in `src/click/decorators.py`. Here's how it works:\n\n1. **The decorator is applied**: When you write `@command`, it calls the `command()` function [1].\n\n2. **Function detection**: If the first argument to `command()` is callable (like a function), that function becomes the callback [1].\n\n3. **Command instance creation**: The decorator creates a `Command` instance by calling `command(*args, **kwargs)(f)` where `f` is the decorated function [5].\n\n4. **Parameter handling**: Decorated options and arguments are automatically attached as parameters to the command through `__click_params__` [1].\n\n5. **Name generation**: The command name defaults to the function name converted to lowercase with underscores replaced by dashes, with suffixes like `_command`, `_cmd`, `_group`, and `_grp` removed [1].\n\n6. **Optional group attachment**: When used on a `Group` (via `group.command()`), the created command is automatically registered with that group using `add_command()` [5].\n\nThe key transformation happens in the inner `decorator` function within `command()`, which takes the decorated function and returns a `Command` instance.",
+  "sources": [
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 164,
+    "end_line": 243,
+    "content": "def command(\n    name: str | _AnyCallable | None = None,\n    cls: type[CmdType] | None = None,\n    **attrs: t.Any,\n) -> Command | t.Callable[[_AnyCallable], Command | CmdType]:\n    r\"\"\"Creates a new :class:`Command` and uses the decorated function as\n    callback.  This will also automatically attach all decorated\n    :func:`option`\\s and :func:`argument`\\s as parameters to the command.\n\n    The name of the command defaults to the name of the function, converted to\n    lowercase, with underscores ``_`` replaced by dashes ``-``, and the suffixes\n    ``_command``, ``_cmd``, ``_group``, and ``_grp`` are removed. For example,\n    ``init_data_command`` becomes ``init-data``.\n\n    All keyword arguments are forwarded to the underlying command class.\n    For the ``params`` argument, any decorated params are appended to\n    the end of the list.\n\n    Once decorated the function turns into a :class:`Command` instance\n    that can be invoked as a command line utility or be attached to a\n    command :class:`Group`.\n\n    :param name: The name of the command. Defaults to modifying the function's\n        name as described above.\n    :param cls: The command class to create. Defaults to :class:`Command`.\n\n    .. versionchanged:: 8.2\n        The suffixes ``_command``, ``_cmd``, ``_group``, and ``_grp`` are\n        removed when generating the name.\n\n    .. versionchanged:: 8.1\n        This decorator can be applied without parentheses.\n\n    .. versionchanged:: 8.1\n        The ``params`` argument can be used. Decorated params are\n        appended to the end of the list.\n    \"\"\"\n\n    func: t.Callable[[_AnyCallable], t.Any] | None = None\n\n    if callable(name):\n        func = name\n        name = None\n        assert cls is None, \"Use 'command(cls=cls)(callable)' to specify a class.\"\n        assert not attrs, \"Use 'command(**kwargs)(callable)' to provide arguments.\"\n\n    if cls is None:\n        cls = t.cast(\"type[CmdType]\", Command)\n\n    def decorator(f: _AnyCallable) -> CmdType:\n        if isinstance(f, Command):\n            raise TypeError(\"Attempted to convert a callback into a command twice.\")\n\n        attr_params = attrs.pop(\"params\", None)\n        params = attr_params if attr_params is not None else []\n\n        try:\n            decorator_params = f.__click_params__  # type: ignore\n        except AttributeError:\n            pass\n        else:\n            del f.__click_params__  # type: ignore\n            params.extend(reversed(decorator_params))\n\n        if attrs.get(\"help\") is None:\n            attrs[\"help\"] = f.__doc__\n\n        if t.TYPE_CHECKING:\n            assert cls is not None\n            assert not callable(name)\n\n        if name is not None:\n            cmd_name = name\n        else:\n            cmd_name = f.__name__.lower().replace(\"_\", \"-\")\n            cmd_left, sep, suffix = cmd_name.rpartition(\"-\")\n\n            if sep and suffix in {\"command\", \"cmd\", \"group\", \"grp\"}:\n                cmd_name = cmd_left\n"
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 132,
+    "end_line": 134,
+    "content": "# variant: no call, directly as decorator for a function.\n@t.overload\ndef command(name: _AnyCallable) -> Command: ..."
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 157,
+    "end_line": 161,
+    "content": "# variant: with optional string name, no cls argument provided.\n@t.overload\ndef command(\n    name: str | None = ..., cls: None = None, **attrs: t.Any\n) -> t.Callable[[_AnyCallable], Command]: ..."
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 147,
+    "end_line": 154,
+    "content": "# variant: name omitted, cls _must_ be a keyword argument, @command(cls=CommandCls, ...)\n@t.overload\ndef command(\n    name: None = None,\n    *,\n    cls: type[CmdType],\n    **attrs: t.Any,\n) -> t.Callable[[_AnyCallable], CmdType]: ..."
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Group.command",
+    "start_line": 2244,
+    "end_line": 2283,
+    "content": "    def command(\n        self, *args: t.Any, **kwargs: t.Any\n    ) -> t.Callable[[t.Callable[..., t.Any]], Command] | Command:\n        \"\"\"A shortcut decorator for declaring and attaching a command to\n        the group. This takes the same arguments as :func:`command` and\n        immediately registers the created command with this group by\n        calling :meth:`add_command`.\n\n        To customize the command class used, set the\n        :attr:`command_class` attribute.\n\n        .. versionchanged:: 8.1\n            This decorator can be applied without parentheses.\n\n        .. versionchanged:: 8.0\n            Added the :attr:`command_class` attribute.\n        \"\"\"\n        from .decorators import command\n\n        func: t.Callable[..., t.Any] | None = None\n\n        if args and callable(args[0]):\n            assert len(args) == 1 and not kwargs, (\n                \"Use 'command(**kwargs)(callable)' to provide arguments.\"\n            )\n            (func,) = args\n            args = ()\n\n        if self.command_class and kwargs.get(\"cls\") is None:\n            kwargs[\"cls\"] = self.command_class\n\n        def decorator(f: t.Callable[..., t.Any]) -> Command:\n            cmd: Command = command(*args, **kwargs)(f)\n            self.add_command(cmd)\n            return cmd\n\n        if func is not None:\n            return decorator(func)\n\n        return decorator"
+   },
+   {
+    "path": "src/click/decorators.py",
+    "symbol": "command",
+    "start_line": 137,
+    "end_line": 144,
+    "content": "# variant: with positional name and with positional or keyword cls argument:\n# @command(namearg, CommandCls, ...) or @command(namearg, cls=CommandCls, ...)\n@t.overload\ndef command(\n    name: str | None,\n    cls: type[CmdType],\n    **attrs: t.Any,\n) -> t.Callable[[_AnyCallable], CmdType]: ..."
+   }
+  ],
+  "steps": [],
+  "in": 2113,
+  "out": 270
+ },
+ {
+  "question": "How are command line options parsed?",
+  "mode": "rag",
+  "total_ms": 6329,
+  "text": "Command line options are parsed by the `_scan_tokens` method within `src/click/core.py`, which iterates through tokens to match them against defined options. This process involves checking if a token looks like an option (starts with `-`) and then determining if it is a flag or requires a value [1]. If an option takes a value, the parser expects the next token to be that value; otherwise, it records the flag immediately [1].\n\nThe overall parsing flow starts in `_parse_args` (also in `src/click/core.py`), which initializes data structures like `values`, `param_order`, and `rest` before calling `_scan_tokens` [3]. After scanning, any remaining tokens are treated as positional arguments. Special handling exists for the `--` separator, which marks the end of options and begins collecting arguments [1].\n\nKey files and functions involved:\n- **File**: `src/click/core.py`\n  - **Function**: `_scan_tokens` (lines 1549\u20131628) \u2013 Matches option tokens to their definitions.\n  - **Function**: `_parse_args` (lines 1385\u20131446) \u2013 Orchestrates the parsing process.\n- **File**: `tests/test_arguments.py`\n  - **Test**: `test_eat_options` (lines 934\u2013947) \u2013 Demonstrates how options after `--` are treated as arguments.\n- **File**: `tests/test_commands.py`\n  - **Function**: `get_help_option_names` (lines 422\u2013466) \u2013 Shows how option names are deduplicated and ordered during parsing setup.",
+  "sources": [
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command._scan_tokens",
+    "start_line": 1549,
+    "end_line": 1628,
+    "content": "    @staticmethod\n    def _scan_tokens(\n        ctx: Context,\n        args: list[str],\n        tables: _OptTables,\n        normalize: cabc.Callable[[str], str],\n        values: defaultdict[str, list[t.Any]],\n        param_order: list[Parameter],\n        rest: list[str],\n    ) -> None:\n        \"\"\"Match option tokens to their options and collect their values, leaving\n        any other tokens in ``rest`` to be assigned to arguments.\n\n        Fills ``values``, ``param_order``, and ``rest`` in place, so that if an\n        error is raised and ignored for resilient parsing, everything collected so\n        far is still processed.\n\n        :raise NoSuchOption: An unknown option was given and\n            ``ignore_unknown_options`` is off.\n        :raise BadOptionUsage: A flag was given a value, or an option got too few\n            values.\n        \"\"\"\n\n        def looks_like_opt(token: str) -> bool:\n            return len(token) > 1 and token[:1] in tables.opt_prefixes\n\n        def flag_value(opt: Option, name: str) -> t.Any:\n            if opt.count:\n                # Each occurrence records the running count, the last one is used.\n                return len(values[opt.name]) + 1\n\n            if opt.is_bool_flag and opt.secondary_opts:\n                return tables.secondary_opts.get(name) is not opt\n\n            return opt.flag_activation_value\n\n        # Track what the parser should do with the current token.\n        lf_any = 0\n        lf_value_or_opt = 1\n        lf_value = 2\n        looking_for = lf_any\n        # Tracks the current option that needs a value.\n        looking_opt: Option | None = None\n        looking_opt_name: str | None = None\n        # Treat tokens as a stack, with the first token at the top.\n        tokens = list(reversed(args))\n\n        while tokens:\n            token = tokens.pop()\n\n            if looking_for == lf_any:\n                if token == \"--\":\n                    # All tokens after -- are considered arguments.\n                    rest.extend(reversed(tokens))\n                    tokens.clear()\n                elif looks_like_opt(token):\n                    original_name, long_sep, value = token.partition(\"=\")\n                    name = normalize(original_name)\n\n                    if name in tables.long_opts:\n                        # any prefix, matching long opt\n                        opt = tables.long_opts[name]\n                        param_order.append(opt)\n                        takes_value = not (opt.is_flag or opt.count)\n\n                        if long_sep:\n                            # key=value, only valid if the option takes a value\n                            if not takes_value:\n                                message = _(\n                                    \"Option {name!r} does not take a value.\"\n                                ).format(name=original_name)\n                                raise BadOptionUsage(original_name, message, ctx=ctx)\n\n                            tokens.append(value)\n                            looking_opt = opt\n                            looking_opt_name = original_name\n                            looking_for = lf_value\n                        elif not takes_value:\n                            # no attached value, and no value needed\n                            values[opt.name].append(flag_value(opt, name))"
+   },
+   {
+    "path": "tests/test_arguments.py",
+    "symbol": "test_eat_options",
+    "start_line": 934,
+    "end_line": 947,
+    "content": "def test_eat_options(runner):\n    @click.command()\n    @click.option(\"-f\")\n    @click.argument(\"files\", nargs=-1)\n    def cmd(f, files):\n        for filename in files:\n            click.echo(filename)\n        click.echo(f)\n\n    result = runner.invoke(cmd, [\"--\", \"-foo\", \"bar\"])\n    assert result.output.splitlines() == [\"-foo\", \"bar\", \"\"]\n\n    result = runner.invoke(cmd, [\"-f\", \"-x\", \"--\", \"-foo\", \"bar\"])\n    assert result.output.splitlines() == [\"-foo\", \"bar\", \"-x\"]"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command._parse_args",
+    "start_line": 1385,
+    "end_line": 1446,
+    "content": "    def _parse_args(self, ctx: Context, args: list[str]) -> list[str]:\n        if not args and self.no_args_is_help and not ctx.resilient_parsing:\n            raise NoArgsIsHelpError(ctx)\n\n        token_normalize_func = ctx.token_normalize_func\n\n        def normalize(name: str) -> str:\n            if token_normalize_func is None:\n                return name\n\n            prefix, name = _split_opt(name)\n            return f\"{prefix}{token_normalize_func(name)}\"\n\n        params = self.get_params(ctx)\n        tables = self._build_opt_tables(params, normalize)\n\n        # Map parameter names to collected values.\n        values: defaultdict[str, list[t.Any]] = defaultdict(list)\n        # Track what order parameters were seen.\n        param_order: list[Parameter] = []\n        # After mapping arguments to values, any extra values will still be here.\n        rest: list[str] = []\n\n        try:\n            self._scan_tokens(ctx, args, tables, normalize, values, param_order, rest)\n            self._assign_args(ctx, tables.arg_params, rest, values, param_order)\n        except UsageError:\n            if not ctx.resilient_parsing:\n                raise\n\n        args = rest\n        # Only a multiple option keeps every occurrence, others use the last one.\n        opts = {\n            param.name: v if param.multiple else v[-1]\n            for param in params\n            if (v := values.get(param.name))\n        }\n\n        for param in iter_params_for_processing(param_order, params):\n            args = param.handle_parse_result(ctx, opts, args)[1]\n\n        # We now have all parameters' values into `ctx.params`, but the data may contain\n        # the `UNSET` sentinel.\n        # Convert `UNSET` to `None` to ensure that the user doesn't see `UNSET`.\n        #\n        # Waiting until after the initial parse to convert allows us to treat `UNSET`\n        # more like a missing value when multiple params use the same name.\n        for name, value in ctx.params.items():\n            if value is UNSET:\n                ctx.params[name] = None\n\n        if args and not ctx.allow_extra_args and not ctx.resilient_parsing:\n            message = ngettext(\n                \"Got unexpected extra argument ({args})\",\n                \"Got unexpected extra arguments ({args})\",\n                len(args),\n            ).format(args=\" \".join(args))\n            raise BadArgumentUsage(message, ctx=ctx)\n\n        ctx.args = args\n        ctx._opt_prefixes.update(tables.opt_prefixes)\n        return args"
+   },
+   {
+    "path": "tests/test_options.py",
+    "symbol": "test_multiple_option_with_optional_value",
+    "start_line": 1888,
+    "end_line": 1908,
+    "content": "def test_multiple_option_with_optional_value(runner):\n    cli = click.Command(\n        \"cli\",\n        params=[\n            click.Option([\"-f\"], is_flag=False, flag_value=\"flag\", multiple=True),\n            click.Option([\"-a\"]),\n            click.Argument([\"b\"], nargs=-1),\n        ],\n        callback=lambda **kwargs: kwargs,\n    )\n    result = runner.invoke(\n        cli,\n        [\"-f\", \"-f\", \"other\", \"-f\", \"-a\", \"1\", \"a\", \"b\"],\n        standalone_mode=False,\n        catch_exceptions=False,\n    )\n    assert result.return_value == {\n        \"f\": (\"flag\", \"other\", \"flag\"),\n        \"a\": \"1\",\n        \"b\": (\"a\", \"b\"),\n    }"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Option._parse_decls",
+    "start_line": 3846,
+    "end_line": 3911,
+    "content": "    def _parse_decls(\n        self, decls: cabc.Sequence[str], expose_value: bool\n    ) -> tuple[str, list[str], list[str]]:\n        opts = []\n        secondary_opts = []\n        name = None\n        explicit_name = None\n        possible_names = []\n\n        for decl in decls:\n            if decl.isidentifier():\n                if name is not None:\n                    raise TypeError(_(\"Name '{name}' defined twice\").format(name=name))\n                name = explicit_name = decl\n            else:\n                split_char = \";\" if decl[:1] == \"/\" else \"/\"\n                if split_char in decl:\n                    first, second = decl.split(split_char, 1)\n                    first = first.rstrip()\n                    if first:\n                        possible_names.append(_split_opt(first))\n                        opts.append(first)\n                    second = second.lstrip()\n                    if second:\n                        secondary_opts.append(second.lstrip())\n                    if first == second:\n                        raise ValueError(\n                            _(\n                                \"Boolean option {decl!r} cannot use the\"\n                                \" same flag for true/false.\"\n                            ).format(decl=decl)\n                        )\n                else:\n                    possible_names.append(_split_opt(decl))\n                    opts.append(decl)\n\n        if name is None and possible_names:\n            possible_names.sort(key=lambda x: -len(x[0]))  # group long options first\n            name = possible_names[0][1].replace(\"-\", \"_\").lower()\n\n        if name is None or not name.isidentifier():\n            if not expose_value:\n                self._check_name_is_usable(name or \"\", decls)\n                return \"\", opts, secondary_opts\n\n            raise TypeError(\n                _(\n                    \"Could not determine name for option with declarations {decls!r}\"\n                ).format(decls=decls)\n            )\n\n        if not opts and not secondary_opts:\n            raise TypeError(\n                _(\n                    \"No options defined but a name was passed ({name}).\"\n                    \" Did you mean to declare an argument instead? Did\"\n                    \" you mean to pass '--{name}'?\"\n                ).format(name=name)\n            )\n\n        if explicit_name is not None:\n            self._check_name_is_normalized(explicit_name, decls)\n\n        self._check_name_is_usable(name, decls)\n\n        return name, opts, secondary_opts"
+   },
+   {
+    "path": "tests/test_commands.py",
+    "symbol": "test_get_help_option_names",
+    "start_line": 422,
+    "end_line": 466,
+    "content": "@pytest.mark.parametrize(\n    (\"help_option_names\", \"params\", \"expected\"),\n    [\n        # A single default name is returned unchanged.\n        ([\"--help\"], [], [\"--help\"]),\n        # Declaration order is preserved verbatim, whatever it is.\n        ([\"-h\", \"--help\"], [], [\"-h\", \"--help\"]),\n        ([\"--help\", \"-h\"], [], [\"--help\", \"-h\"]),\n        ([\"--help\", \"-h\", \"-?\"], [], [\"--help\", \"-h\", \"-?\"]),\n        ([\"-?\", \"--help\", \"-h\"], [], [\"-?\", \"--help\", \"-h\"]),\n        # Duplicate names collapse to their first occurrence, keeping order.\n        ([\"--help\", \"--help\"], [], [\"--help\"]),\n        ([\"-h\", \"--help\", \"-h\"], [], [\"-h\", \"--help\"]),\n        # A name already claimed by another parameter's option is dropped.\n        ([\"-h\", \"--help\"], [[\"--help\"]], [\"-h\"]),\n        ([\"-h\", \"--help\"], [[\"-h\", \"--verbose\"]], [\"--help\"]),\n        # Both options of a feature-switch flag are removed too.\n        ([\"--shout\", \"--help\"], [[\"--shout/--no-shout\"]], [\"--help\"]),\n        ([\"--no-shout\", \"--help\"], [[\"--shout/--no-shout\"]], [\"--help\"]),\n        # Filtering every name out yields an empty list.\n        ([\"-h\", \"--help\"], [[\"-h\"], [\"--help\"]], []),\n        # Deduplication and conflict removal combine, order still preserved.\n        ([\"-h\", \"--help\", \"-h\", \"--assist\"], [[\"--assist\"]], [\"-h\", \"--help\"]),\n    ],\n    ids=[\n        \"default\",\n        \"order-short-long\",\n        \"order-long-short\",\n        \"order-three\",\n        \"order-three-shuffled\",\n        \"dedupe-adjacent\",\n        \"dedupe-spread\",\n        \"conflict-long\",\n        \"conflict-short\",\n        \"conflict-flag-on\",\n        \"conflict-flag-off\",\n        \"all-removed\",\n        \"dedupe-and-conflict\",\n    ],\n)\ndef test_get_help_option_names(help_option_names, params, expected):\n    \"\"\"Check help option names are deduplicated but keep stable order.\"\"\"\n    cli = click.Command(\"cli\", params=[click.Option(decls) for decls in params])\n    ctx = click.Context(cli, help_option_names=help_option_names)\n    assert cli.get_help_option_names(ctx) == expected"
+   }
+  ],
+  "steps": [],
+  "in": 2903,
+  "out": 351
+ },
+ {
+  "question": "How are command line options parsed?",
+  "mode": "agent",
+  "total_ms": 5404,
+  "text": "Command line options are parsed through a multi-step process in Click's core module:\n\n1. **Option declarations are processed** via `_parse_decls()` [5], which extracts option names, prefixes, and secondary options from the parameter declarations.\n\n2. **Option tables are built** using `_build_opt_tables()` to create lookup structures for long and short options.\n\n3. **Token scanning occurs** in `_scan_tokens()` [1], which:\n   - Iterates through command-line tokens (processed as a stack)\n   - Identifies option tokens using `looks_like_opt()` to check if they start with `-` or `--`\n   - Handles key=value syntax by splitting on `=` and appending the value token\n   - Processes flags, boolean options, and options that take values\n   - Stops processing options when it encounters `--`, treating everything after as arguments\n\n4. **Arguments are assigned** via `_assign_args()` to map collected option values to their corresponding parameters.\n\n5. **Extra arguments are validated** in `_parse_args()` [3], which returns any remaining tokens as `ctx.args`.\n\nThe key mechanism is the token stack processing in `_scan_tokens()`, which reverses the input list and processes tokens one at a time, tracking whether it's looking for values or options.",
+  "sources": [
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command._scan_tokens",
+    "start_line": 1549,
+    "end_line": 1628,
+    "content": "    @staticmethod\n    def _scan_tokens(\n        ctx: Context,\n        args: list[str],\n        tables: _OptTables,\n        normalize: cabc.Callable[[str], str],\n        values: defaultdict[str, list[t.Any]],\n        param_order: list[Parameter],\n        rest: list[str],\n    ) -> None:\n        \"\"\"Match option tokens to their options and collect their values, leaving\n        any other tokens in ``rest`` to be assigned to arguments.\n\n        Fills ``values``, ``param_order``, and ``rest`` in place, so that if an\n        error is raised and ignored for resilient parsing, everything collected so\n        far is still processed.\n\n        :raise NoSuchOption: An unknown option was given and\n            ``ignore_unknown_options`` is off.\n        :raise BadOptionUsage: A flag was given a value, or an option got too few\n            values.\n        \"\"\"\n\n        def looks_like_opt(token: str) -> bool:\n            return len(token) > 1 and token[:1] in tables.opt_prefixes\n\n        def flag_value(opt: Option, name: str) -> t.Any:\n            if opt.count:\n                # Each occurrence records the running count, the last one is used.\n                return len(values[opt.name]) + 1\n\n            if opt.is_bool_flag and opt.secondary_opts:\n                return tables.secondary_opts.get(name) is not opt\n\n            return opt.flag_activation_value\n\n        # Track what the parser should do with the current token.\n        lf_any = 0\n        lf_value_or_opt = 1\n        lf_value = 2\n        looking_for = lf_any\n        # Tracks the current option that needs a value.\n        looking_opt: Option | None = None\n        looking_opt_name: str | None = None\n        # Treat tokens as a stack, with the first token at the top.\n        tokens = list(reversed(args))\n\n        while tokens:\n            token = tokens.pop()\n\n            if looking_for == lf_any:\n                if token == \"--\":\n                    # All tokens after -- are considered arguments.\n                    rest.extend(reversed(tokens))\n                    tokens.clear()\n                elif looks_like_opt(token):\n                    original_name, long_sep, value = token.partition(\"=\")\n                    name = normalize(original_name)\n\n                    if name in tables.long_opts:\n                        # any prefix, matching long opt\n                        opt = tables.long_opts[name]\n                        param_order.append(opt)\n                        takes_value = not (opt.is_flag or opt.count)\n\n                        if long_sep:\n                            # key=value, only valid if the option takes a value\n                            if not takes_value:\n                                message = _(\n                                    \"Option {name!r} does not take a value.\"\n                                ).format(name=original_name)\n                                raise BadOptionUsage(original_name, message, ctx=ctx)\n\n                            tokens.append(value)\n                            looking_opt = opt\n                            looking_opt_name = original_name\n                            looking_for = lf_value\n                        elif not takes_value:\n                            # no attached value, and no value needed\n                            values[opt.name].append(flag_value(opt, name))"
+   },
+   {
+    "path": "tests/test_arguments.py",
+    "symbol": "test_eat_options",
+    "start_line": 934,
+    "end_line": 947,
+    "content": "def test_eat_options(runner):\n    @click.command()\n    @click.option(\"-f\")\n    @click.argument(\"files\", nargs=-1)\n    def cmd(f, files):\n        for filename in files:\n            click.echo(filename)\n        click.echo(f)\n\n    result = runner.invoke(cmd, [\"--\", \"-foo\", \"bar\"])\n    assert result.output.splitlines() == [\"-foo\", \"bar\", \"\"]\n\n    result = runner.invoke(cmd, [\"-f\", \"-x\", \"--\", \"-foo\", \"bar\"])\n    assert result.output.splitlines() == [\"-foo\", \"bar\", \"-x\"]"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command._parse_args",
+    "start_line": 1385,
+    "end_line": 1446,
+    "content": "    def _parse_args(self, ctx: Context, args: list[str]) -> list[str]:\n        if not args and self.no_args_is_help and not ctx.resilient_parsing:\n            raise NoArgsIsHelpError(ctx)\n\n        token_normalize_func = ctx.token_normalize_func\n\n        def normalize(name: str) -> str:\n            if token_normalize_func is None:\n                return name\n\n            prefix, name = _split_opt(name)\n            return f\"{prefix}{token_normalize_func(name)}\"\n\n        params = self.get_params(ctx)\n        tables = self._build_opt_tables(params, normalize)\n\n        # Map parameter names to collected values.\n        values: defaultdict[str, list[t.Any]] = defaultdict(list)\n        # Track what order parameters were seen.\n        param_order: list[Parameter] = []\n        # After mapping arguments to values, any extra values will still be here.\n        rest: list[str] = []\n\n        try:\n            self._scan_tokens(ctx, args, tables, normalize, values, param_order, rest)\n            self._assign_args(ctx, tables.arg_params, rest, values, param_order)\n        except UsageError:\n            if not ctx.resilient_parsing:\n                raise\n\n        args = rest\n        # Only a multiple option keeps every occurrence, others use the last one.\n        opts = {\n            param.name: v if param.multiple else v[-1]\n            for param in params\n            if (v := values.get(param.name))\n        }\n\n        for param in iter_params_for_processing(param_order, params):\n            args = param.handle_parse_result(ctx, opts, args)[1]\n\n        # We now have all parameters' values into `ctx.params`, but the data may contain\n        # the `UNSET` sentinel.\n        # Convert `UNSET` to `None` to ensure that the user doesn't see `UNSET`.\n        #\n        # Waiting until after the initial parse to convert allows us to treat `UNSET`\n        # more like a missing value when multiple params use the same name.\n        for name, value in ctx.params.items():\n            if value is UNSET:\n                ctx.params[name] = None\n\n        if args and not ctx.allow_extra_args and not ctx.resilient_parsing:\n            message = ngettext(\n                \"Got unexpected extra argument ({args})\",\n                \"Got unexpected extra arguments ({args})\",\n                len(args),\n            ).format(args=\" \".join(args))\n            raise BadArgumentUsage(message, ctx=ctx)\n\n        ctx.args = args\n        ctx._opt_prefixes.update(tables.opt_prefixes)\n        return args"
+   },
+   {
+    "path": "tests/test_options.py",
+    "symbol": "test_multiple_option_with_optional_value",
+    "start_line": 1888,
+    "end_line": 1908,
+    "content": "def test_multiple_option_with_optional_value(runner):\n    cli = click.Command(\n        \"cli\",\n        params=[\n            click.Option([\"-f\"], is_flag=False, flag_value=\"flag\", multiple=True),\n            click.Option([\"-a\"]),\n            click.Argument([\"b\"], nargs=-1),\n        ],\n        callback=lambda **kwargs: kwargs,\n    )\n    result = runner.invoke(\n        cli,\n        [\"-f\", \"-f\", \"other\", \"-f\", \"-a\", \"1\", \"a\", \"b\"],\n        standalone_mode=False,\n        catch_exceptions=False,\n    )\n    assert result.return_value == {\n        \"f\": (\"flag\", \"other\", \"flag\"),\n        \"a\": \"1\",\n        \"b\": (\"a\", \"b\"),\n    }"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Option._parse_decls",
+    "start_line": 3846,
+    "end_line": 3911,
+    "content": "    def _parse_decls(\n        self, decls: cabc.Sequence[str], expose_value: bool\n    ) -> tuple[str, list[str], list[str]]:\n        opts = []\n        secondary_opts = []\n        name = None\n        explicit_name = None\n        possible_names = []\n\n        for decl in decls:\n            if decl.isidentifier():\n                if name is not None:\n                    raise TypeError(_(\"Name '{name}' defined twice\").format(name=name))\n                name = explicit_name = decl\n            else:\n                split_char = \";\" if decl[:1] == \"/\" else \"/\"\n                if split_char in decl:\n                    first, second = decl.split(split_char, 1)\n                    first = first.rstrip()\n                    if first:\n                        possible_names.append(_split_opt(first))\n                        opts.append(first)\n                    second = second.lstrip()\n                    if second:\n                        secondary_opts.append(second.lstrip())\n                    if first == second:\n                        raise ValueError(\n                            _(\n                                \"Boolean option {decl!r} cannot use the\"\n                                \" same flag for true/false.\"\n                            ).format(decl=decl)\n                        )\n                else:\n                    possible_names.append(_split_opt(decl))\n                    opts.append(decl)\n\n        if name is None and possible_names:\n            possible_names.sort(key=lambda x: -len(x[0]))  # group long options first\n            name = possible_names[0][1].replace(\"-\", \"_\").lower()\n\n        if name is None or not name.isidentifier():\n            if not expose_value:\n                self._check_name_is_usable(name or \"\", decls)\n                return \"\", opts, secondary_opts\n\n            raise TypeError(\n                _(\n                    \"Could not determine name for option with declarations {decls!r}\"\n                ).format(decls=decls)\n            )\n\n        if not opts and not secondary_opts:\n            raise TypeError(\n                _(\n                    \"No options defined but a name was passed ({name}).\"\n                    \" Did you mean to declare an argument instead? Did\"\n                    \" you mean to pass '--{name}'?\"\n                ).format(name=name)\n            )\n\n        if explicit_name is not None:\n            self._check_name_is_normalized(explicit_name, decls)\n\n        self._check_name_is_usable(name, decls)\n\n        return name, opts, secondary_opts"
+   },
+   {
+    "path": "tests/test_commands.py",
+    "symbol": "test_get_help_option_names",
+    "start_line": 422,
+    "end_line": 466,
+    "content": "@pytest.mark.parametrize(\n    (\"help_option_names\", \"params\", \"expected\"),\n    [\n        # A single default name is returned unchanged.\n        ([\"--help\"], [], [\"--help\"]),\n        # Declaration order is preserved verbatim, whatever it is.\n        ([\"-h\", \"--help\"], [], [\"-h\", \"--help\"]),\n        ([\"--help\", \"-h\"], [], [\"--help\", \"-h\"]),\n        ([\"--help\", \"-h\", \"-?\"], [], [\"--help\", \"-h\", \"-?\"]),\n        ([\"-?\", \"--help\", \"-h\"], [], [\"-?\", \"--help\", \"-h\"]),\n        # Duplicate names collapse to their first occurrence, keeping order.\n        ([\"--help\", \"--help\"], [], [\"--help\"]),\n        ([\"-h\", \"--help\", \"-h\"], [], [\"-h\", \"--help\"]),\n        # A name already claimed by another parameter's option is dropped.\n        ([\"-h\", \"--help\"], [[\"--help\"]], [\"-h\"]),\n        ([\"-h\", \"--help\"], [[\"-h\", \"--verbose\"]], [\"--help\"]),\n        # Both options of a feature-switch flag are removed too.\n        ([\"--shout\", \"--help\"], [[\"--shout/--no-shout\"]], [\"--help\"]),\n        ([\"--no-shout\", \"--help\"], [[\"--shout/--no-shout\"]], [\"--help\"]),\n        # Filtering every name out yields an empty list.\n        ([\"-h\", \"--help\"], [[\"-h\"], [\"--help\"]], []),\n        # Deduplication and conflict removal combine, order still preserved.\n        ([\"-h\", \"--help\", \"-h\", \"--assist\"], [[\"--assist\"]], [\"-h\", \"--help\"]),\n    ],\n    ids=[\n        \"default\",\n        \"order-short-long\",\n        \"order-long-short\",\n        \"order-three\",\n        \"order-three-shuffled\",\n        \"dedupe-adjacent\",\n        \"dedupe-spread\",\n        \"conflict-long\",\n        \"conflict-short\",\n        \"conflict-flag-on\",\n        \"conflict-flag-off\",\n        \"all-removed\",\n        \"dedupe-and-conflict\",\n    ],\n)\ndef test_get_help_option_names(help_option_names, params, expected):\n    \"\"\"Check help option names are deduplicated but keep stable order.\"\"\"\n    cli = click.Command(\"cli\", params=[click.Option(decls) for decls in params])\n    ctx = click.Context(cli, help_option_names=help_option_names)\n    assert cli.get_help_option_names(ctx) == expected"
+   }
+  ],
+  "steps": [],
+  "in": 3464,
+  "out": 270
+ },
+ {
+  "question": "How does Click ask the user for missing input?",
+  "mode": "rag",
+  "total_ms": 3864,
+  "text": "Click asks the user for missing input through two primary mechanisms: **option prompts** and **manual input prompts**.\n\n1.  **Option Prompts**: When defining a command-line option with `prompt=True`, Click automatically asks for input if the value is not provided via the command line [1]. You can customize the prompt string by passing it directly to the option decorator, such as `--name`, `prompt='Your name please'` [1].\n2.  **Manual Input Prompts**: Developers can manually request user input using the `click.prompt()` function, which accepts any type (e.g., integers) or defaults based on a provided value [2].\n\nAdditionally, if an option has a default value defined via a callable (like `lambda: os.environ.get(\"USER\", \"\")`), Click will still prompt the user if the flag is not present on the command line, allowing them to override the dynamic default [6].",
+  "sources": [
+   {
+    "path": "docs/prompts.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 80,
+    "content": "# User Input Prompts\n\n```{currentmodule} click\n```\n\nClick supports prompts in two different places. The first is automated prompts when the parameter handling happens, and\nthe second is to ask for prompts at a later point independently.\n\nThis can be accomplished with the {func}`prompt` function, which asks for valid input according to a type, or the\n{func}`confirm` function, which asks for confirmation (yes/no).\n\n```{contents}\n---\ndepth: 2\nlocal: true\n---\n```\n\n(option-prompting)=\n\n## Option Prompts\n\nOption prompts are integrated into the option interface. Internally, it automatically calls either {func}`prompt` or\n{func}`confirm` as necessary.\n\nIn some cases, you want parameters that can be provided from the command line, but if not provided, ask for user input\ninstead. This can be implemented with Click by defining a prompt string.\n\nExample:\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.option('--name', prompt=True)\n    def hello(name):\n        click.echo(f\"Hello {name}!\")\n\nAnd what it looks like:\n\n.. click:run::\n\n    invoke(hello, args=['--name=John'])\n    invoke(hello, input=['John'])\n```\n\nIf you are not happy with the default prompt string, you can ask for\na different one:\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.option('--name', prompt='Your name please')\n    def hello(name):\n        click.echo(f\"Hello {name}!\")\n\nWhat it looks like:\n\n.. click:run::\n\n    invoke(hello, input=['John'])\n```\n\nIt is advised that prompt not be used in conjunction with the multiple flag set to True. Instead, prompt in the function\ninteractively.\n\nBy default, the user will be prompted for an input if one was not passed through the command line. To turn this behavior\noff, see {ref}`optional-value`.\n\n## Input Prompts\n\nTo manually ask for user input, you can use the {func}`prompt` function. By default, it accepts any Unicode string, but\nyou can ask for any other type. For instance, you can ask for a valid integer:\n\n```python\nvalue = click.prompt('Please enter a valid integer', type=int)\n```\n\nAdditionally, the type will be determined automatically if a default value is provided. For instance, the following will"
+   },
+   {
+    "path": "docs/prompts.md",
+    "symbol": "",
+    "start_line": 71,
+    "end_line": 150,
+    "content": "## Input Prompts\n\nTo manually ask for user input, you can use the {func}`prompt` function. By default, it accepts any Unicode string, but\nyou can ask for any other type. For instance, you can ask for a valid integer:\n\n```python\nvalue = click.prompt('Please enter a valid integer', type=int)\n```\n\nAdditionally, the type will be determined automatically if a default value is provided. For instance, the following will\nonly accept floats:\n\n```python\nvalue = click.prompt('Please enter a number', default=42.0)\n```\n\n## Optional Prompts\n\nIf the option has `prompt` enabled, then setting `prompt_required=False` tells Click to only show the prompt if the\noption's flag is given, instead of if the option is not provided at all.\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.option('--name', prompt=True, prompt_required=False, default=\"Default\")\n    def hello(name):\n        click.echo(f\"Hello {name}!\")\n\n.. click:run::\n\n    invoke(hello)\n    invoke(hello, args=[\"--name\", \"Value\"])\n    invoke(hello, args=[\"--name\"], input=\"Prompt\")\n```\n\nIf `required=True`, then the option will still prompt if it is not given, but it will also prompt if only the flag is\ngiven.\n\n## Confirmation Prompts\n\nTo ask if a user wants to continue with an action, the {func}`confirm` function comes in handy. By default, it returns\nthe result of the prompt as a boolean value:\n\n```python\nif click.confirm('Do you want to continue?'):\n    click.echo('Well done!')\n```\n\nThere is also the option to make the function automatically abort the execution of the program if it does not return\n`True`:\n\n```python\nclick.confirm('Do you want to continue?', abort=True)\n```\n\n## Dynamic Defaults for Prompts\n\nThe `auto_envvar_prefix` and `default_map` options for the context allow the program to read option values from the\nenvironment or a configuration file. However, this overrides the prompting mechanism, so that the user does not get the\noption to change the value interactively.\n\nIf you want to let the user configure the default value, but still be prompted if the option isn't specified on the\ncommand line, you can do so by supplying a callable as the default value. For example, to get a default from the\nenvironment:\n\n```python\nimport os\n\n@click.command()\n@click.option(\n    \"--username\", prompt=True,\n    default=lambda: os.environ.get(\"USER\", \"\")\n)\ndef hello(username):\n    click.echo(f\"Hello, {username}!\")\n```\n\nTo describe what the default value will be, set it in ``show_default``.\n"
+   },
+   {
+    "path": "examples/inout/inout.py",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 3,
+    "content": "import click\n\n"
+   },
+   {
+    "path": "docs/why.md",
+    "symbol": "",
+    "start_line": 71,
+    "end_line": 107,
+    "content": "  full CLI and assist the user in converting the input data as necessary.\n- Click has a strong understanding of what types are, and it can give the user consistent error messages if something\n  goes wrong. A subcommand written by a different developer will not suddenly die with a different error message because\n  it's manually handled.\n- Click has enough meta information available for its whole program to evolve over time and improve the user experience\n  without forcing developers to adjust their programs. For instance, if Click decides to change how help pages are\n  formatted, all Click programs will automatically benefit from this.\n\nThe aim of Click is to make composable systems. Whereas, the aim of docopt is to build the most beautiful and\nhand-crafted command line interfaces. These two goals conflict with one another in subtle ways. Click actively prevents\npeople from implementing certain patterns in order to achieve unified command line interfaces. For instance, as a\ndeveloper, you are given very little choice in formatting your help pages.\n\n## Why Hardcoded Behaviors?\n\nThe other question is why Click goes away from optparse and hardcodes certain behaviors instead of staying configurable.\nThere are multiple reasons for this. The biggest one is that too much configurability makes it hard to achieve a\nconsistent command line experience.\n\nThe best example for this is optparse's `callback` functionality for accepting an arbitrary number of arguments. Due to\nsyntactical ambiguities on the command line, there is no way to implement fully variadic arguments. There are always\ntradeoffs that need to be made and in case of `argparse` these tradeoffs have been critical enough, that a system like\nClick cannot even be implemented on top of it.\n\nIn this particular case, Click attempts to stay with a handful of accepted paradigms for building command line\ninterfaces that can be well documented and tested.\n\n## Why No Auto Correction?\n\nThe question came up why Click does not auto correct parameters given that even optparse and `argparse` support\nautomatic expansion of long arguments. The reason for this is that it's a liability for backwards compatibility. If\npeople start relying on automatically modified parameters and someone adds a new parameter in the future, the script\nmight stop working. These kinds of problems are hard to find, so Click does not attempt to be magical about this.\n\nThis sort of behavior however can be implemented on a higher level to support things such as explicit aliases. For more\ninformation see {ref}`aliases`.\n"
+   },
+   {
+    "path": "README.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 63,
+    "content": "<div align=\"center\"><img src=\"https://raw.githubusercontent.com/pallets/click/refs/heads/stable/docs/_static/click-name.svg\" alt=\"\" height=\"150\"></div>\n\n# Click\n\nClick is a Python package for creating beautiful command line interfaces\nin a composable way with as little code as necessary. It's the \"Command\nLine Interface Creation Kit\". It's highly configurable but comes with\nsensible defaults out of the box.\n\nIt aims to make the process of writing command line tools quick and fun\nwhile also preventing any frustration caused by the inability to\nimplement an intended CLI API.\n\nClick in three points:\n\n-   Arbitrary nesting of commands\n-   Automatic help page generation\n-   Supports lazy loading of subcommands at runtime\n\n\n## A Simple Example\n\n```python\nimport click\n\n@click.command()\n@click.option(\"--count\", default=1, help=\"Number of greetings.\")\n@click.option(\"--name\", prompt=\"Your name\", help=\"The person to greet.\")\ndef hello(count, name):\n    \"\"\"Simple program that greets NAME for a total of COUNT times.\"\"\"\n    for _ in range(count):\n        click.echo(f\"Hello, {name}!\")\n\nif __name__ == '__main__':\n    hello()\n```\n\n```\n$ python hello.py --count=3\nYour name: Click\nHello, Click!\nHello, Click!\nHello, Click!\n```\n\n\n## Donate\n\nThe Pallets organization develops and supports Click and other popular\npackages. In order to grow the community of contributors and users, and\nallow the maintainers to devote more time to the projects, [please\ndonate today][].\n\n[please donate today]: https://palletsprojects.com/donate\n\n## Contributing\n\nSee our [detailed contributing documentation][contrib] for many ways to\ncontribute, including reporting issues, requesting features, asking or answering\nquestions, and making PRs.\n\n[contrib]: https://palletsprojects.com/contributing/\n"
+   },
+   {
+    "path": "docs/prompts.md",
+    "symbol": "",
+    "start_line": 141,
+    "end_line": 169,
+    "content": "@click.option(\n    \"--username\", prompt=True,\n    default=lambda: os.environ.get(\"USER\", \"\")\n)\ndef hello(username):\n    click.echo(f\"Hello, {username}!\")\n```\n\nTo describe what the default value will be, set it in ``show_default``.\n\n```{eval-rst}\n.. click:example::\n\n    import os\n\n    @click.command()\n    @click.option(\n        \"--username\", prompt=True,\n        default=lambda: os.environ.get(\"USER\", \"\"),\n        show_default=\"current user\"\n    )\n    def hello(username):\n        click.echo(f\"Hello, {username}!\")\n\n.. click:run::\n\n   invoke(hello, args=[\"--help\"])\n```\n"
+   }
+  ],
+  "steps": [],
+  "in": 2471,
+  "out": 192
+ },
+ {
+  "question": "How does Click ask the user for missing input?",
+  "mode": "agent",
+  "total_ms": 3928,
+  "text": "Click asks users for missing input in two main ways:\n\n1. **Option prompts**: When an option has `prompt=True`, Click automatically prompts the user if the value isn't provided via command line [1][2]. For example:\n   ```python\n   @click.command()\n   @click.option('--name', prompt=True)\n   def hello(name):\n       click.echo(f\"Hello {name}!\")\n   ```\n\n2. **Manual prompts**: Using the `click.prompt()` function to ask for input with specific types:\n   ```python\n   value = click.prompt('Please enter a valid integer', type=int)\n   ```\n\nFor option prompts, you can customize the prompt string with `prompt='Your message here'` [1]. You can also control when prompting occurs using `prompt_required=False` to only prompt if the flag is given [2].",
+  "sources": [
+   {
+    "path": "docs/prompts.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 80,
+    "content": "# User Input Prompts\n\n```{currentmodule} click\n```\n\nClick supports prompts in two different places. The first is automated prompts when the parameter handling happens, and\nthe second is to ask for prompts at a later point independently.\n\nThis can be accomplished with the {func}`prompt` function, which asks for valid input according to a type, or the\n{func}`confirm` function, which asks for confirmation (yes/no).\n\n```{contents}\n---\ndepth: 2\nlocal: true\n---\n```\n\n(option-prompting)=\n\n## Option Prompts\n\nOption prompts are integrated into the option interface. Internally, it automatically calls either {func}`prompt` or\n{func}`confirm` as necessary.\n\nIn some cases, you want parameters that can be provided from the command line, but if not provided, ask for user input\ninstead. This can be implemented with Click by defining a prompt string.\n\nExample:\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.option('--name', prompt=True)\n    def hello(name):\n        click.echo(f\"Hello {name}!\")\n\nAnd what it looks like:\n\n.. click:run::\n\n    invoke(hello, args=['--name=John'])\n    invoke(hello, input=['John'])\n```\n\nIf you are not happy with the default prompt string, you can ask for\na different one:\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.option('--name', prompt='Your name please')\n    def hello(name):\n        click.echo(f\"Hello {name}!\")\n\nWhat it looks like:\n\n.. click:run::\n\n    invoke(hello, input=['John'])\n```\n\nIt is advised that prompt not be used in conjunction with the multiple flag set to True. Instead, prompt in the function\ninteractively.\n\nBy default, the user will be prompted for an input if one was not passed through the command line. To turn this behavior\noff, see {ref}`optional-value`.\n\n## Input Prompts\n\nTo manually ask for user input, you can use the {func}`prompt` function. By default, it accepts any Unicode string, but\nyou can ask for any other type. For instance, you can ask for a valid integer:\n\n```python\nvalue = click.prompt('Please enter a valid integer', type=int)\n```\n\nAdditionally, the type will be determined automatically if a default value is provided. For instance, the following will"
+   },
+   {
+    "path": "docs/prompts.md",
+    "symbol": "",
+    "start_line": 71,
+    "end_line": 150,
+    "content": "## Input Prompts\n\nTo manually ask for user input, you can use the {func}`prompt` function. By default, it accepts any Unicode string, but\nyou can ask for any other type. For instance, you can ask for a valid integer:\n\n```python\nvalue = click.prompt('Please enter a valid integer', type=int)\n```\n\nAdditionally, the type will be determined automatically if a default value is provided. For instance, the following will\nonly accept floats:\n\n```python\nvalue = click.prompt('Please enter a number', default=42.0)\n```\n\n## Optional Prompts\n\nIf the option has `prompt` enabled, then setting `prompt_required=False` tells Click to only show the prompt if the\noption's flag is given, instead of if the option is not provided at all.\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.option('--name', prompt=True, prompt_required=False, default=\"Default\")\n    def hello(name):\n        click.echo(f\"Hello {name}!\")\n\n.. click:run::\n\n    invoke(hello)\n    invoke(hello, args=[\"--name\", \"Value\"])\n    invoke(hello, args=[\"--name\"], input=\"Prompt\")\n```\n\nIf `required=True`, then the option will still prompt if it is not given, but it will also prompt if only the flag is\ngiven.\n\n## Confirmation Prompts\n\nTo ask if a user wants to continue with an action, the {func}`confirm` function comes in handy. By default, it returns\nthe result of the prompt as a boolean value:\n\n```python\nif click.confirm('Do you want to continue?'):\n    click.echo('Well done!')\n```\n\nThere is also the option to make the function automatically abort the execution of the program if it does not return\n`True`:\n\n```python\nclick.confirm('Do you want to continue?', abort=True)\n```\n\n## Dynamic Defaults for Prompts\n\nThe `auto_envvar_prefix` and `default_map` options for the context allow the program to read option values from the\nenvironment or a configuration file. However, this overrides the prompting mechanism, so that the user does not get the\noption to change the value interactively.\n\nIf you want to let the user configure the default value, but still be prompted if the option isn't specified on the\ncommand line, you can do so by supplying a callable as the default value. For example, to get a default from the\nenvironment:\n\n```python\nimport os\n\n@click.command()\n@click.option(\n    \"--username\", prompt=True,\n    default=lambda: os.environ.get(\"USER\", \"\")\n)\ndef hello(username):\n    click.echo(f\"Hello, {username}!\")\n```\n\nTo describe what the default value will be, set it in ``show_default``.\n"
+   },
+   {
+    "path": "examples/inout/inout.py",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 3,
+    "content": "import click\n\n"
+   },
+   {
+    "path": "docs/why.md",
+    "symbol": "",
+    "start_line": 71,
+    "end_line": 107,
+    "content": "  full CLI and assist the user in converting the input data as necessary.\n- Click has a strong understanding of what types are, and it can give the user consistent error messages if something\n  goes wrong. A subcommand written by a different developer will not suddenly die with a different error message because\n  it's manually handled.\n- Click has enough meta information available for its whole program to evolve over time and improve the user experience\n  without forcing developers to adjust their programs. For instance, if Click decides to change how help pages are\n  formatted, all Click programs will automatically benefit from this.\n\nThe aim of Click is to make composable systems. Whereas, the aim of docopt is to build the most beautiful and\nhand-crafted command line interfaces. These two goals conflict with one another in subtle ways. Click actively prevents\npeople from implementing certain patterns in order to achieve unified command line interfaces. For instance, as a\ndeveloper, you are given very little choice in formatting your help pages.\n\n## Why Hardcoded Behaviors?\n\nThe other question is why Click goes away from optparse and hardcodes certain behaviors instead of staying configurable.\nThere are multiple reasons for this. The biggest one is that too much configurability makes it hard to achieve a\nconsistent command line experience.\n\nThe best example for this is optparse's `callback` functionality for accepting an arbitrary number of arguments. Due to\nsyntactical ambiguities on the command line, there is no way to implement fully variadic arguments. There are always\ntradeoffs that need to be made and in case of `argparse` these tradeoffs have been critical enough, that a system like\nClick cannot even be implemented on top of it.\n\nIn this particular case, Click attempts to stay with a handful of accepted paradigms for building command line\ninterfaces that can be well documented and tested.\n\n## Why No Auto Correction?\n\nThe question came up why Click does not auto correct parameters given that even optparse and `argparse` support\nautomatic expansion of long arguments. The reason for this is that it's a liability for backwards compatibility. If\npeople start relying on automatically modified parameters and someone adds a new parameter in the future, the script\nmight stop working. These kinds of problems are hard to find, so Click does not attempt to be magical about this.\n\nThis sort of behavior however can be implemented on a higher level to support things such as explicit aliases. For more\ninformation see {ref}`aliases`.\n"
+   },
+   {
+    "path": "README.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 63,
+    "content": "<div align=\"center\"><img src=\"https://raw.githubusercontent.com/pallets/click/refs/heads/stable/docs/_static/click-name.svg\" alt=\"\" height=\"150\"></div>\n\n# Click\n\nClick is a Python package for creating beautiful command line interfaces\nin a composable way with as little code as necessary. It's the \"Command\nLine Interface Creation Kit\". It's highly configurable but comes with\nsensible defaults out of the box.\n\nIt aims to make the process of writing command line tools quick and fun\nwhile also preventing any frustration caused by the inability to\nimplement an intended CLI API.\n\nClick in three points:\n\n-   Arbitrary nesting of commands\n-   Automatic help page generation\n-   Supports lazy loading of subcommands at runtime\n\n\n## A Simple Example\n\n```python\nimport click\n\n@click.command()\n@click.option(\"--count\", default=1, help=\"Number of greetings.\")\n@click.option(\"--name\", prompt=\"Your name\", help=\"The person to greet.\")\ndef hello(count, name):\n    \"\"\"Simple program that greets NAME for a total of COUNT times.\"\"\"\n    for _ in range(count):\n        click.echo(f\"Hello, {name}!\")\n\nif __name__ == '__main__':\n    hello()\n```\n\n```\n$ python hello.py --count=3\nYour name: Click\nHello, Click!\nHello, Click!\nHello, Click!\n```\n\n\n## Donate\n\nThe Pallets organization develops and supports Click and other popular\npackages. In order to grow the community of contributors and users, and\nallow the maintainers to devote more time to the projects, [please\ndonate today][].\n\n[please donate today]: https://palletsprojects.com/donate\n\n## Contributing\n\nSee our [detailed contributing documentation][contrib] for many ways to\ncontribute, including reporting issues, requesting features, asking or answering\nquestions, and making PRs.\n\n[contrib]: https://palletsprojects.com/contributing/\n"
+   },
+   {
+    "path": "docs/prompts.md",
+    "symbol": "",
+    "start_line": 141,
+    "end_line": 169,
+    "content": "@click.option(\n    \"--username\", prompt=True,\n    default=lambda: os.environ.get(\"USER\", \"\")\n)\ndef hello(username):\n    click.echo(f\"Hello, {username}!\")\n```\n\nTo describe what the default value will be, set it in ``show_default``.\n\n```{eval-rst}\n.. click:example::\n\n    import os\n\n    @click.command()\n    @click.option(\n        \"--username\", prompt=True,\n        default=lambda: os.environ.get(\"USER\", \"\"),\n        show_default=\"current user\"\n    )\n    def hello(username):\n        click.echo(f\"Hello, {username}!\")\n\n.. click:run::\n\n   invoke(hello, args=[\"--help\"])\n```\n"
+   }
+  ],
+  "steps": [],
+  "in": 3032,
+  "out": 182
+ },
+ {
+  "question": "How is the help page put together?",
+  "mode": "rag",
+  "total_ms": 3370,
+  "text": "The help page is assembled by calling `get_help` on the command context, which formats the output into a string [1][2]. This process involves several steps defined in `format_help`:\n\n1.  **Usage**: The usage line (command name and arguments) is formatted first [4].\n2.  **Help Text**: The main description text is written to the formatter, handling custom help strings or docstrings, including truncation and deprecation labels [3][4].\n3.  **Arguments**: Positional arguments are listed next [4].\n4.  **Options**: Command-line options (flags) are formatted and added [4].\n5.  **Epilog**: Any footer text or examples provided via the `epilog` argument are written last [4].\n\nThe final string is generated by a formatter that combines these components, stripping trailing newlines before returning [2].",
+  "sources": [
+   {
+    "path": "src/click/core.py",
+    "symbol": "Context.get_help",
+    "start_line": 850,
+    "end_line": 854,
+    "content": "    def get_help(self) -> str:\n        \"\"\"Helper method to get formatted help page for the current\n        context and command.\n        \"\"\"\n        return self.command.get_help(self)"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command.get_help",
+    "start_line": 1249,
+    "end_line": 1256,
+    "content": "    def get_help(self, ctx: Context) -> str:\n        \"\"\"Formats the help into a string and returns it.\n\n        Calls :meth:`format_help` internally.\n        \"\"\"\n        formatter = ctx.make_formatter()\n        self.format_help(ctx, formatter)\n        return formatter.getvalue().rstrip(\"\\n\")"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command.format_help_text",
+    "start_line": 1293,
+    "end_line": 1309,
+    "content": "    def format_help_text(self, ctx: Context, formatter: HelpFormatter) -> None:\n        \"\"\"Writes the help text to the formatter if it exists.\"\"\"\n        if self.help is not None:\n            # truncate the help text to the first form feed\n            text = inspect.cleandoc(self.help).partition(\"\\f\")[0]\n        else:\n            text = \"\"\n\n        if self.deprecated:\n            label = _format_deprecated_label(self.deprecated)\n            text = f\"{text} {label}\" if text else label\n\n        if text:\n            formatter.write_paragraph()\n\n            with formatter.indentation():\n                formatter.write_text(text)"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command.format_help",
+    "start_line": 1274,
+    "end_line": 1291,
+    "content": "    def format_help(self, ctx: Context, formatter: HelpFormatter) -> None:\n        \"\"\"Writes the help into the formatter if it exists.\n\n        This is a low-level method called by :meth:`get_help`.\n\n        This calls the following methods:\n\n        -   :meth:`format_usage`\n        -   :meth:`format_help_text`\n        -   :meth:`format_arguments`\n        -   :meth:`format_options`\n        -   :meth:`format_epilog`\n        \"\"\"\n        self.format_usage(ctx, formatter)\n        self.format_help_text(ctx, formatter)\n        self.format_arguments(ctx, formatter)\n        self.format_options(ctx, formatter)\n        self.format_epilog(ctx, formatter)"
+   },
+   {
+    "path": "docs/documentation.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 80,
+    "content": "# Help Pages\n\n```{currentmodule} click\n```\n\nClick makes it very easy to document your command line tools. For most things Click automatically generates help pages for you. By design the text is customizable, but the layout is not.\n\n## Help Texts\n\nCommands and options accept help arguments. For commands, the docstring of the function is automatically used if provided.\n\nSimple example:\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.argument('name', help='The name to print.')\n    @click.option('--count', default=1, help='number of greetings')\n    def hello(name: str, count: int):\n        \"\"\"This script prints hello and a name one or more times.\"\"\"\n        for x in range(count):\n            if name:\n                click.echo(f\"Hello {name}!\")\n            else:\n                click.echo(\"Hello!\")\n\n.. click:run::\n    invoke(hello, args=['--help'])\n```\n\n## Command Short Help\n\nFor subcommands, a short help snippet is generated. By default, it's the first sentence of the docstring. If too long, then it will ellipsize what cannot be fit on a single line with `...`. The short help snippet can also be overridden with `short_help`:\n\n```{eval-rst}\n.. click:example::\n\n    import click\n\n    @click.group()\n    def cli():\n        \"\"\"A simple command line tool.\"\"\"\n\n    @cli.command('init', short_help='init the repo')\n    def init():\n        \"\"\"Initializes the repository.\"\"\"\n\n.. click:run::\n    invoke(cli, args=['--help'])\n```\n\n## Group Help Page\n\nThe group help prints sub commands, options, epilog help, and arguments, and prints them together.\n\n```{eval-rst}\n.. click:example::\n\n    import click\n\n    @click.group(\n        help=\"Example Click app with subcommands, options, and positional arguments.\",\n        epilog=(\"Examples:\\n\\n\\b\\n  python hello.py greet Alice --count 2\\n\"),\n    )\n    def cli() -> None:\n        \"\"\"Run the example CLI.\"\"\"\n\n    @cli.command()\n    @click.argument(\"name\")\n    @click.option(\n        \"--count\",\n        default=1,\n        show_default=True,\n        type=click.IntRange(1, None),\n        help=\"Number of greetings to print.\",\n    )\n    @click.option(\n        \"--greeting\",\n        default=\"Hello\","
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Parameter.get_help_spec",
+    "start_line": 2952,
+    "end_line": 2965,
+    "content": "    def get_help_spec(self, ctx: Context) -> str:\n        \"\"\"Returns the left column of this parameter's help record.\n\n        This implementation returns :attr:`spec`. :class:`Option` returns every\n        spelling, plus the metavar when the option takes a value.\n        :class:`Argument` returns its metavar, which already carries the markers\n        for an optional, repeated or deprecated value.\n\n        Unlike ``get_help_record()``, the spec is produced even when the\n        parameter is left out of the help page, like a hidden option.\n\n        .. versionadded:: 8.6.0\n        \"\"\"\n        return self.spec"
+   }
+  ],
+  "steps": [],
+  "in": 1336,
+  "out": 186
+ },
+ {
+  "question": "How is the help page put together?",
+  "mode": "agent",
+  "total_ms": 4918,
+  "text": "Based on the provided sources, the help page is assembled through the following process:\n\n1. **`get_help()`** (line 850-854) is called when `--help` is invoked. It delegates to `self.command.get_help(self)` [1].\n\n2. **`Command.get_help(ctx)`** (line 1249-1256) formats the help into a string by:\n   - Creating a formatter via `ctx.make_formatter()`\n   - Calling `format_help()` on the command object\n   - Returning the formatted string [2]\n\n3. **`Command.format_help(ctx, formatter)`** (line 1274-1291) is the core method that writes all help components to the formatter in order:\n   - `format_usage()` \u2013 displays usage line\n   - `format_help_text()` \u2013 writes command docstring/help text [3]\n   - `format_arguments()` \u2013 lists positional arguments\n   - `format_options()` \u2013 lists options with descriptions\n   - `format_epilog()` \u2013 writes epilog (examples/notes) [4]\n\nThe documentation confirms that for commands, the docstring is automatically used as help text, and groups combine subcommands, options, arguments, and epilog into a single help page [5].",
+  "sources": [
+   {
+    "path": "src/click/core.py",
+    "symbol": "Context.get_help",
+    "start_line": 850,
+    "end_line": 854,
+    "content": "    def get_help(self) -> str:\n        \"\"\"Helper method to get formatted help page for the current\n        context and command.\n        \"\"\"\n        return self.command.get_help(self)"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command.get_help",
+    "start_line": 1249,
+    "end_line": 1256,
+    "content": "    def get_help(self, ctx: Context) -> str:\n        \"\"\"Formats the help into a string and returns it.\n\n        Calls :meth:`format_help` internally.\n        \"\"\"\n        formatter = ctx.make_formatter()\n        self.format_help(ctx, formatter)\n        return formatter.getvalue().rstrip(\"\\n\")"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command.format_help_text",
+    "start_line": 1293,
+    "end_line": 1309,
+    "content": "    def format_help_text(self, ctx: Context, formatter: HelpFormatter) -> None:\n        \"\"\"Writes the help text to the formatter if it exists.\"\"\"\n        if self.help is not None:\n            # truncate the help text to the first form feed\n            text = inspect.cleandoc(self.help).partition(\"\\f\")[0]\n        else:\n            text = \"\"\n\n        if self.deprecated:\n            label = _format_deprecated_label(self.deprecated)\n            text = f\"{text} {label}\" if text else label\n\n        if text:\n            formatter.write_paragraph()\n\n            with formatter.indentation():\n                formatter.write_text(text)"
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Command.format_help",
+    "start_line": 1274,
+    "end_line": 1291,
+    "content": "    def format_help(self, ctx: Context, formatter: HelpFormatter) -> None:\n        \"\"\"Writes the help into the formatter if it exists.\n\n        This is a low-level method called by :meth:`get_help`.\n\n        This calls the following methods:\n\n        -   :meth:`format_usage`\n        -   :meth:`format_help_text`\n        -   :meth:`format_arguments`\n        -   :meth:`format_options`\n        -   :meth:`format_epilog`\n        \"\"\"\n        self.format_usage(ctx, formatter)\n        self.format_help_text(ctx, formatter)\n        self.format_arguments(ctx, formatter)\n        self.format_options(ctx, formatter)\n        self.format_epilog(ctx, formatter)"
+   },
+   {
+    "path": "docs/documentation.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 80,
+    "content": "# Help Pages\n\n```{currentmodule} click\n```\n\nClick makes it very easy to document your command line tools. For most things Click automatically generates help pages for you. By design the text is customizable, but the layout is not.\n\n## Help Texts\n\nCommands and options accept help arguments. For commands, the docstring of the function is automatically used if provided.\n\nSimple example:\n\n```{eval-rst}\n.. click:example::\n\n    @click.command()\n    @click.argument('name', help='The name to print.')\n    @click.option('--count', default=1, help='number of greetings')\n    def hello(name: str, count: int):\n        \"\"\"This script prints hello and a name one or more times.\"\"\"\n        for x in range(count):\n            if name:\n                click.echo(f\"Hello {name}!\")\n            else:\n                click.echo(\"Hello!\")\n\n.. click:run::\n    invoke(hello, args=['--help'])\n```\n\n## Command Short Help\n\nFor subcommands, a short help snippet is generated. By default, it's the first sentence of the docstring. If too long, then it will ellipsize what cannot be fit on a single line with `...`. The short help snippet can also be overridden with `short_help`:\n\n```{eval-rst}\n.. click:example::\n\n    import click\n\n    @click.group()\n    def cli():\n        \"\"\"A simple command line tool.\"\"\"\n\n    @cli.command('init', short_help='init the repo')\n    def init():\n        \"\"\"Initializes the repository.\"\"\"\n\n.. click:run::\n    invoke(cli, args=['--help'])\n```\n\n## Group Help Page\n\nThe group help prints sub commands, options, epilog help, and arguments, and prints them together.\n\n```{eval-rst}\n.. click:example::\n\n    import click\n\n    @click.group(\n        help=\"Example Click app with subcommands, options, and positional arguments.\",\n        epilog=(\"Examples:\\n\\n\\b\\n  python hello.py greet Alice --count 2\\n\"),\n    )\n    def cli() -> None:\n        \"\"\"Run the example CLI.\"\"\"\n\n    @cli.command()\n    @click.argument(\"name\")\n    @click.option(\n        \"--count\",\n        default=1,\n        show_default=True,\n        type=click.IntRange(1, None),\n        help=\"Number of greetings to print.\",\n    )\n    @click.option(\n        \"--greeting\",\n        default=\"Hello\","
+   },
+   {
+    "path": "src/click/core.py",
+    "symbol": "Parameter.get_help_spec",
+    "start_line": 2952,
+    "end_line": 2965,
+    "content": "    def get_help_spec(self, ctx: Context) -> str:\n        \"\"\"Returns the left column of this parameter's help record.\n\n        This implementation returns :attr:`spec`. :class:`Option` returns every\n        spelling, plus the metavar when the option takes a value.\n        :class:`Argument` returns its metavar, which already carries the markers\n        for an optional, repeated or deprecated value.\n\n        Unlike ``get_help_record()``, the spec is produced even when the\n        parameter is left out of the help page, like a hidden option.\n\n        .. versionadded:: 8.6.0\n        \"\"\"\n        return self.spec"
+   }
+  ],
+  "steps": [],
+  "in": 1897,
+  "out": 278
+ },
+ {
+  "question": "How does it run a command inside a test?",
+  "mode": "rag",
+  "total_ms": 5616,
+  "text": "To run a command inside a test, the `CliRunner` class from the `click.testing` module is used. It creates an isolated environment to invoke the command without affecting the actual interpreter state [4].\n\nThe process involves:\n1.  **Instantiation**: A `CliRunner` object is created, optionally configured with settings like `echo_stdin` or `capture=\"fd\"` [5].\n2.  **Invocation**: The `invoke` method is called on the runner, passing the command (e.g., `hello`) and arguments (e.g., `['Peter']`) [4][5].\n3.  **Isolation**: Inside `invoke`, the runner sets up file descriptor capture (`_FDCapture`) to redirect standard input/output before replacing `sys.stdout` and `sys.stderr` [5].\n4.  **Execution**: The command is executed within this isolated context, capturing its output (stdout, stderr) and return value into a `Result` object [4][5].\n5.  **Verification**: The test asserts properties of the returned `Result`, such as `exit_code` or `output` [1][2][3].\n\nKey files involved:\n*   `src/click/testing.py`: Contains the `CliRunner` class and its `invoke` method [5].\n*   `tests/test_testing.py`: Contains tests demonstrating basic invocation and stream handling [1][6].\n*   `tests/test_commands.py`: Contains tests for command chaining and subcommands [2][3].",
+  "sources": [
+   {
+    "path": "tests/test_testing.py",
+    "symbol": "test_runner",
+    "start_line": 16,
+    "end_line": 31,
+    "content": "def test_runner():\n    @click.command()\n    def test():\n        i = _get_binary_stream(\"stdin\")\n        o = _get_binary_stream(\"stdout\")\n        while True:\n            chunk = i.read(4096)\n            if not chunk:\n                break\n            o.write(chunk)\n            o.flush()\n\n    runner = CliRunner()\n    result = runner.invoke(test, input=\"Hello World!\\n\")\n    assert not result.exception\n    assert result.output == \"Hello World!\\n\""
+   },
+   {
+    "path": "tests/test_commands.py",
+    "symbol": "test_other_command_invoke",
+    "start_line": 8,
+    "end_line": 21,
+    "content": "def test_other_command_invoke(runner):\n    @click.command()\n    @click.pass_context\n    def cli(ctx):\n        return ctx.invoke(other_cmd, arg=42)\n\n    @click.command()\n    @click.argument(\"arg\", type=click.INT)\n    def other_cmd(arg):\n        click.echo(arg)\n\n    result = runner.invoke(cli, [])\n    assert not result.exception\n    assert result.output == \"42\\n\""
+   },
+   {
+    "path": "tests/test_commands.py",
+    "symbol": "test_other_command_forward",
+    "start_line": 24,
+    "end_line": 41,
+    "content": "def test_other_command_forward(runner):\n    cli = click.Group()\n\n    @cli.command()\n    @click.option(\"--count\", default=1)\n    def test(count):\n        click.echo(f\"Count: {count:d}\")\n\n    @cli.command()\n    @click.option(\"--count\", default=1)\n    @click.pass_context\n    def dist(ctx, count):\n        ctx.forward(test)\n        ctx.invoke(test, count=42)\n\n    result = runner.invoke(cli, [\"dist\"])\n    assert not result.exception\n    assert result.output == \"Count: 1\\nCount: 42\\n\""
+   },
+   {
+    "path": "docs/testing.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 80,
+    "content": "# Testing Click Applications\n\n```{eval-rst}\n.. currentmodule:: click.testing\n```\n\nClick provides the {ref}`click.testing <testing>` module to help you invoke\ncommand line applications and check their behavior.\n\n```{warning}\nThese tools should only be used for testing since they change the entire\ninterpreter state for simplicity. They are not thread-safe: see\n[Running tests in parallel](#running-tests-in-parallel) for the supported\nway to run CLI tests concurrently.\n```\n\nThe examples use [pytest](https://docs.pytest.org/en/stable/) style tests.\n\n```{contents}\n:depth: 1\n:local: true\n```\n\n## Basic Example\n\nThe key pieces are:\n  - {class}`CliRunner` - used to invoke commands as command line scripts.\n  - {class}`Result` - returned from {meth}`CliRunner.invoke`. Captures output\n    data, exit code, optional exception, and captures the output as bytes and\n    binary data.\n\n```{code-block} python\n:caption: hello.py\n\nimport click\n\n@click.command()\n@click.argument('name')\ndef hello(name):\n   click.echo(f'Hello {name}!')\n```\n\n```{code-block} python\n:caption: test_hello.py\n\nfrom click.testing import CliRunner\nfrom hello import hello\n\ndef test_hello_world():\n  runner = CliRunner()\n  result = runner.invoke(hello, ['Peter'])\n  assert result.exit_code == 0\n  assert result.output == 'Hello Peter!\\n'\n```\n\n## Subcommands\n\nA subcommand name must be specified in the `args` parameter\n{meth}`CliRunner.invoke`:\n\n```{code-block} python\n:caption: sync.py\n\nimport click\n\n@click.group()\n@click.option('--debug/--no-debug', default=False)\ndef cli(debug):\n   click.echo(f\"Debug mode is {'on' if debug else 'off'}\")\n\n@cli.command()\ndef sync():\n   click.echo('Syncing')\n```\n\n```{code-block} python\n:caption: test_sync.py\n\nfrom click.testing import CliRunner\nfrom sync import cli"
+   },
+   {
+    "path": "src/click/testing.py",
+    "symbol": "CliRunner.invoke",
+    "start_line": 625,
+    "end_line": 704,
+    "content": "    def invoke(\n        self,\n        cli: Command,\n        args: str | cabc.Sequence[str] | None = None,\n        input: str | bytes | t.IO[t.Any] | None = None,\n        env: cabc.Mapping[str, str | None] | None = None,\n        catch_exceptions: bool | None = None,\n        color: bool = False,\n        context_settings: cabc.Mapping[str, t.Any] | None = None,\n        **extra: t.Any,\n    ) -> Result:\n        \"\"\"Invokes a command in an isolated environment.  The arguments are\n        forwarded directly to the command line script, the `extra` keyword\n        arguments are passed to the :meth:`~clickpkg.Command.main` function of\n        the command.\n\n        This returns a :class:`Result` object.\n\n        :param cli: the command to invoke\n        :param args: the arguments to invoke. It may be given as an iterable\n                     or a string. When given as string it will be interpreted\n                     as a Unix shell command. More details at\n                     :func:`shlex.split`.\n        :param input: the input data for `sys.stdin`.\n        :param env: the environment overrides.\n        :param catch_exceptions: Whether to catch any other exceptions than\n                                 ``SystemExit``. If :data:`None`, the value\n                                 from :class:`CliRunner` is used.\n        :param extra: the keyword arguments to pass to :meth:`main`.\n        :param color: whether the output should contain color codes. The\n                      application can still override this explicitly.\n        :param context_settings: settings to pass to the\n            :class:`~click.Context` of the command. They take precedence\n            over the ``context_settings`` of the command. Unlike ``extra``,\n            they can hold a setting named like a parameter of this method,\n            such as ``color``.\n\n        .. versionchanged:: 8.6.0\n            Added the ``context_settings`` parameter.\n\n        .. versionadded:: 8.2\n            The result object has the ``output_bytes`` attribute with\n            the mix of ``stdout_bytes`` and ``stderr_bytes``, as the user would\n            see it in its terminal.\n\n        .. versionchanged:: 8.2\n            The result object always returns the ``stderr_bytes`` stream.\n\n        .. versionchanged:: 8.0\n            The result object has the ``return_value`` attribute with\n            the value returned from the invoked command.\n\n        .. versionchanged:: 4.0\n            Added the ``color`` parameter.\n\n        .. versionchanged:: 3.0\n            Added the ``catch_exceptions`` parameter.\n\n        .. versionchanged:: 3.0\n            The result object has the ``exc_info`` attribute with the\n            traceback if available.\n        \"\"\"\n        exc_info = None\n        if catch_exceptions is None:\n            catch_exceptions = self.catch_exceptions\n\n        # Set up fd capture before isolation replaces sys.stdout and sys.stderr.\n        cap_out: _FDCapture | None = None\n        cap_err: _FDCapture | None = None\n\n        if self.capture == \"fd\":\n            cap_out = _FDCapture(1)\n            cap_err = _FDCapture(2)\n            try:\n                cap_out.start()\n                cap_err.start()\n            except OSError:\n                cap_out = cap_err = None\n\n        with self.isolation(input=input, env=env, color=color) as outstreams:"
+   },
+   {
+    "path": "tests/test_testing.py",
+    "symbol": "test_runner_with_stream",
+    "start_line": 136,
+    "end_line": 156,
+    "content": "def test_runner_with_stream():\n    @click.command()\n    def test():\n        i = _get_binary_stream(\"stdin\")\n        o = _get_binary_stream(\"stdout\")\n        while True:\n            chunk = i.read(4096)\n            if not chunk:\n                break\n            o.write(chunk)\n            o.flush()\n\n    runner = CliRunner()\n    result = runner.invoke(test, input=BytesIO(b\"Hello World!\\n\"))\n    assert not result.exception\n    assert result.output == \"Hello World!\\n\"\n\n    runner = CliRunner(echo_stdin=True)\n    result = runner.invoke(test, input=BytesIO(b\"Hello World!\\n\"))\n    assert not result.exception\n    assert result.output == \"Hello World!\\nHello World!\\n\""
+   }
+  ],
+  "steps": [],
+  "in": 1969,
+  "out": 319
+ },
+ {
+  "question": "How does it run a command inside a test?",
+  "mode": "agent",
+  "total_ms": 5309,
+  "text": "To run a Click command inside a test, you use the `CliRunner` class from `click.testing`. Here's how it works:\n\n1. **Create a `CliRunner` instance**:\n   ```python\n   from click.testing import CliRunner\n   runner = CliRunner()\n   ```\n\n2. **Invoke the command** with your CLI function and arguments:\n   ```python\n   result = runner.invoke(your_command, ['arg1', 'arg2'])\n   ```\n\n3. **Check the result**: The `result` object contains:\n   - `exit_code`: The exit code of the command\n   - `output`: The stdout output as a string\n   - `output_bytes`: The raw bytes from both stdout and stderr\n   - `exception`: Any exception raised (if not caught)\n\n**Example**:\n```python\nfrom click.testing import CliRunner\nfrom myapp import cli\n\ndef test_my_command():\n    runner = CliRunner()\n    result = runner.invoke(cli, ['--option', 'value'])\n    assert result.exit_code == 0\n    assert result.output == \"Expected output\\n\"\n```\n\nThe `CliRunner` creates an isolated environment that mimics running the command from the terminal, capturing stdin/stdout/stderr and returning them in the `Result` object [5][4].",
+  "sources": [
+   {
+    "path": "tests/test_testing.py",
+    "symbol": "test_runner",
+    "start_line": 16,
+    "end_line": 31,
+    "content": "def test_runner():\n    @click.command()\n    def test():\n        i = _get_binary_stream(\"stdin\")\n        o = _get_binary_stream(\"stdout\")\n        while True:\n            chunk = i.read(4096)\n            if not chunk:\n                break\n            o.write(chunk)\n            o.flush()\n\n    runner = CliRunner()\n    result = runner.invoke(test, input=\"Hello World!\\n\")\n    assert not result.exception\n    assert result.output == \"Hello World!\\n\""
+   },
+   {
+    "path": "tests/test_commands.py",
+    "symbol": "test_other_command_invoke",
+    "start_line": 8,
+    "end_line": 21,
+    "content": "def test_other_command_invoke(runner):\n    @click.command()\n    @click.pass_context\n    def cli(ctx):\n        return ctx.invoke(other_cmd, arg=42)\n\n    @click.command()\n    @click.argument(\"arg\", type=click.INT)\n    def other_cmd(arg):\n        click.echo(arg)\n\n    result = runner.invoke(cli, [])\n    assert not result.exception\n    assert result.output == \"42\\n\""
+   },
+   {
+    "path": "tests/test_commands.py",
+    "symbol": "test_other_command_forward",
+    "start_line": 24,
+    "end_line": 41,
+    "content": "def test_other_command_forward(runner):\n    cli = click.Group()\n\n    @cli.command()\n    @click.option(\"--count\", default=1)\n    def test(count):\n        click.echo(f\"Count: {count:d}\")\n\n    @cli.command()\n    @click.option(\"--count\", default=1)\n    @click.pass_context\n    def dist(ctx, count):\n        ctx.forward(test)\n        ctx.invoke(test, count=42)\n\n    result = runner.invoke(cli, [\"dist\"])\n    assert not result.exception\n    assert result.output == \"Count: 1\\nCount: 42\\n\""
+   },
+   {
+    "path": "docs/testing.md",
+    "symbol": "",
+    "start_line": 1,
+    "end_line": 80,
+    "content": "# Testing Click Applications\n\n```{eval-rst}\n.. currentmodule:: click.testing\n```\n\nClick provides the {ref}`click.testing <testing>` module to help you invoke\ncommand line applications and check their behavior.\n\n```{warning}\nThese tools should only be used for testing since they change the entire\ninterpreter state for simplicity. They are not thread-safe: see\n[Running tests in parallel](#running-tests-in-parallel) for the supported\nway to run CLI tests concurrently.\n```\n\nThe examples use [pytest](https://docs.pytest.org/en/stable/) style tests.\n\n```{contents}\n:depth: 1\n:local: true\n```\n\n## Basic Example\n\nThe key pieces are:\n  - {class}`CliRunner` - used to invoke commands as command line scripts.\n  - {class}`Result` - returned from {meth}`CliRunner.invoke`. Captures output\n    data, exit code, optional exception, and captures the output as bytes and\n    binary data.\n\n```{code-block} python\n:caption: hello.py\n\nimport click\n\n@click.command()\n@click.argument('name')\ndef hello(name):\n   click.echo(f'Hello {name}!')\n```\n\n```{code-block} python\n:caption: test_hello.py\n\nfrom click.testing import CliRunner\nfrom hello import hello\n\ndef test_hello_world():\n  runner = CliRunner()\n  result = runner.invoke(hello, ['Peter'])\n  assert result.exit_code == 0\n  assert result.output == 'Hello Peter!\\n'\n```\n\n## Subcommands\n\nA subcommand name must be specified in the `args` parameter\n{meth}`CliRunner.invoke`:\n\n```{code-block} python\n:caption: sync.py\n\nimport click\n\n@click.group()\n@click.option('--debug/--no-debug', default=False)\ndef cli(debug):\n   click.echo(f\"Debug mode is {'on' if debug else 'off'}\")\n\n@cli.command()\ndef sync():\n   click.echo('Syncing')\n```\n\n```{code-block} python\n:caption: test_sync.py\n\nfrom click.testing import CliRunner\nfrom sync import cli"
+   },
+   {
+    "path": "src/click/testing.py",
+    "symbol": "CliRunner.invoke",
+    "start_line": 625,
+    "end_line": 704,
+    "content": "    def invoke(\n        self,\n        cli: Command,\n        args: str | cabc.Sequence[str] | None = None,\n        input: str | bytes | t.IO[t.Any] | None = None,\n        env: cabc.Mapping[str, str | None] | None = None,\n        catch_exceptions: bool | None = None,\n        color: bool = False,\n        context_settings: cabc.Mapping[str, t.Any] | None = None,\n        **extra: t.Any,\n    ) -> Result:\n        \"\"\"Invokes a command in an isolated environment.  The arguments are\n        forwarded directly to the command line script, the `extra` keyword\n        arguments are passed to the :meth:`~clickpkg.Command.main` function of\n        the command.\n\n        This returns a :class:`Result` object.\n\n        :param cli: the command to invoke\n        :param args: the arguments to invoke. It may be given as an iterable\n                     or a string. When given as string it will be interpreted\n                     as a Unix shell command. More details at\n                     :func:`shlex.split`.\n        :param input: the input data for `sys.stdin`.\n        :param env: the environment overrides.\n        :param catch_exceptions: Whether to catch any other exceptions than\n                                 ``SystemExit``. If :data:`None`, the value\n                                 from :class:`CliRunner` is used.\n        :param extra: the keyword arguments to pass to :meth:`main`.\n        :param color: whether the output should contain color codes. The\n                      application can still override this explicitly.\n        :param context_settings: settings to pass to the\n            :class:`~click.Context` of the command. They take precedence\n            over the ``context_settings`` of the command. Unlike ``extra``,\n            they can hold a setting named like a parameter of this method,\n            such as ``color``.\n\n        .. versionchanged:: 8.6.0\n            Added the ``context_settings`` parameter.\n\n        .. versionadded:: 8.2\n            The result object has the ``output_bytes`` attribute with\n            the mix of ``stdout_bytes`` and ``stderr_bytes``, as the user would\n            see it in its terminal.\n\n        .. versionchanged:: 8.2\n            The result object always returns the ``stderr_bytes`` stream.\n\n        .. versionchanged:: 8.0\n            The result object has the ``return_value`` attribute with\n            the value returned from the invoked command.\n\n        .. versionchanged:: 4.0\n            Added the ``color`` parameter.\n\n        .. versionchanged:: 3.0\n            Added the ``catch_exceptions`` parameter.\n\n        .. versionchanged:: 3.0\n            The result object has the ``exc_info`` attribute with the\n            traceback if available.\n        \"\"\"\n        exc_info = None\n        if catch_exceptions is None:\n            catch_exceptions = self.catch_exceptions\n\n        # Set up fd capture before isolation replaces sys.stdout and sys.stderr.\n        cap_out: _FDCapture | None = None\n        cap_err: _FDCapture | None = None\n\n        if self.capture == \"fd\":\n            cap_out = _FDCapture(1)\n            cap_err = _FDCapture(2)\n            try:\n                cap_out.start()\n                cap_err.start()\n            except OSError:\n                cap_out = cap_err = None\n\n        with self.isolation(input=input, env=env, color=color) as outstreams:"
+   },
+   {
+    "path": "tests/test_testing.py",
+    "symbol": "test_runner_with_stream",
+    "start_line": 136,
+    "end_line": 156,
+    "content": "def test_runner_with_stream():\n    @click.command()\n    def test():\n        i = _get_binary_stream(\"stdin\")\n        o = _get_binary_stream(\"stdout\")\n        while True:\n            chunk = i.read(4096)\n            if not chunk:\n                break\n            o.write(chunk)\n            o.flush()\n\n    runner = CliRunner()\n    result = runner.invoke(test, input=BytesIO(b\"Hello World!\\n\"))\n    assert not result.exception\n    assert result.output == \"Hello World!\\n\"\n\n    runner = CliRunner(echo_stdin=True)\n    result = runner.invoke(test, input=BytesIO(b\"Hello World!\\n\"))\n    assert not result.exception\n    assert result.output == \"Hello World!\\nHello World!\\n\""
+   }
+  ],
+  "steps": [],
+  "in": 2530,
+  "out": 282
+ }
+]

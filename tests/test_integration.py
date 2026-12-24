@@ -1,9 +1,11 @@
 """Real Postgres and real git; only the models are replaced."""
 
+import io
 import json
 import subprocess
 import threading
 import time
+import zipfile
 
 import httpx
 import pytest
@@ -60,6 +62,55 @@ def test_reindexing_only_touches_changed_files(origin, fakes):
     run_jobs()
     assert len(fakes) == 1 and "remove_item" in fakes[0]
     assert {r["path"] for r in db.query("SELECT path FROM files WHERE repo_id = %s", (repo_id,))} == {"login.py", "cart.py"}
+
+
+def test_an_uploaded_folder_is_indexed_and_the_same_name_replaces_it(fakes):
+    client = TestClient(main.app)
+    send = lambda files: client.put("/api/uploads", params={"name": "shop <1>"}, json=files)
+    repo_id = send({"shop/.gitignore": "cart.py", "shop/cart.py": "def add_item(): pass", "shop/a/pay.py": "from cart import add_item\nadd_item()",
+                    "shop/logo.png": "x", "shop/node_modules/x.js": "x"}).json()["id"]
+    assert send({"a.py": "x = 1"}).status_code == 422  # the first one is still waiting
+    run_jobs()
+    repo = next(r for r in client.get("/api/repos").json() if r["id"] == repo_id)
+    assert (repo["url"], repo["status"], repo["files"]) == ("upload:shop 1", "done", 2)
+    assert client.get(f"/api/repos/{repo_id}/file", params={"path": "a/pay.py"}).json()["text"].startswith("from cart")
+    assert client.get(f"/api/repos/{repo_id}/file", params={"path": "../1/a.py"}).status_code == 404
+    assert client.get(f"/api/repos/{repo_id}/impact", params={"path": "cart.py"}).json()[0]["path"] == "a/pay.py"
+
+    fakes.clear()
+    assert send({"shop/cart.py": "def add_item(): pass", "shop/new.py": "def fresh(): pass"}).json()["id"] == repo_id
+    run_jobs()
+    assert len(fakes) == 1 and "fresh" in fakes[0]
+    assert {r["path"] for r in db.query("SELECT path FROM files WHERE repo_id = %s", (repo_id,))} == {"cart.py", "new.py"}
+
+    indexer.enqueue("upload:shop 1")
+    assert client.delete(f"/api/repos/{repo_id}").status_code == 409  # a job is waiting
+    run_jobs()
+    assert client.delete(f"/api/repos/{repo_id}").status_code == 204
+    assert not indexer.repo_dir(repo_id).exists() and not indexer._upload_file(repo_id).exists()
+    assert not db.query("SELECT 1 FROM chunks WHERE repo_id = %s", (repo_id,))
+
+
+def test_a_hostile_zip_cannot_write_outside_its_folder():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as z:
+        for path in ("ok/main.py", "../evil.py", "/evil.py", "C:/evil.py", "ok/../../evil.py", "..\\evil.py", "ok/.git/hooks/evil.sh",
+                     "GIT~1/evil.py", "ok/nul.py", "ok/a.py:evil.py", "ok/main.py./evil.py"):
+            z.writestr(path, "x = 1")
+        z.writestr("ok/huge.py", "x" * (indexer.MAX_FILE_BYTES + 1))
+    client = TestClient(main.app)
+    put = lambda body: client.put("/api/uploads", params={"name": "zip"}, content=body, headers={"Content-Type": "application/zip"})
+    repo_id = put(data.getvalue()).json()["id"]
+    run_jobs()
+    assert [r["path"] for r in db.query("SELECT path FROM files WHERE repo_id = %s", (repo_id,))] == ["main.py"]
+    assert not list(indexer.config.DATA_DIR.rglob("*evil*"))
+    assert put(b"not a zip").status_code == 422
+    assert client.put("/api/uploads", params={"name": "x"}, json={"a.py": 1}).status_code == 422
+
+
+def test_an_upload_over_the_limit_is_refused(monkeypatch):
+    monkeypatch.setattr(indexer, "MAX_UPLOAD_BYTES", 10)
+    assert TestClient(main.app).put("/api/uploads", params={"name": "x"}, json={"a.py": "x" * 50}).status_code == 413
 
 
 def test_the_graph_follows_changes_and_deletions(origin):

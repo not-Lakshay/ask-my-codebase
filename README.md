@@ -1,14 +1,14 @@
 # Codebase Intelligence
 
-Point it at a GitHub repo, then:
+Point it at a GitHub repo, or upload a folder or .zip, then:
 
 - **Ask** questions in plain English and get answers that link to the exact lines they came from.
-- **See** a map of how the files depend on each other, including circular imports.
+- **See** a map of how the files depend on each other, drawn like an atlas: folders are countries, files are towns, dependencies are roads.
 - **Check impact** before changing a file or function: everything that depends on it, with the line that proves it.
 
 Everything runs on your own computer with free local models. No API key.
 
-**[Try the demo](https://ask-my-codebase.vercel.app)**. It is a recording: real answers about [Flask](https://github.com/pallets/flask), without the live model, because Vercel cannot run one.
+**[Try the demo](https://ask-my-codebase.vercel.app)**. It is a recording: full maps of [Flask](https://github.com/pallets/flask), [Express](https://github.com/expressjs/express) and [Click](https://github.com/pallets/click) with real answers, but no live model, because Vercel cannot run one.
 
 ## Run it
 
@@ -18,10 +18,10 @@ You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), git and [Ollama
 ollama pull qwen3.5:4b
 ollama pull qwen3-embedding:0.6b
 uv sync
-uv run uvicorn app.main:app
+uv run uvicorn app.main:app --port 8010
 ```
 
-Open http://localhost:8000 and add a repo. Postgres comes bundled as a Python package, so there is no database to install. Data is kept in `.ask-my-codebase` in your home folder.
+Open http://localhost:8010, then paste a GitHub link or upload a project. Postgres comes bundled as a Python package, so there is no database to install. Data is kept in `.ask-my-codebase` in your home folder.
 
 Settings are environment variables: `CHAT_MODEL`, `EMBED_MODEL`, `OLLAMA_URL`, `DATABASE_URL`, `AMC_DATA_DIR` and `RATE_LIMIT_PER_MINUTE`.
 
@@ -77,7 +77,7 @@ The reasons and alternatives are in the [study guide](docs/STUDY_GUIDE.md).
 - Dependencies are read from Python and JavaScript only. Other languages can be asked about but have no map.
 - A link is **confirmed** when the name was followed to one definition, and **inferred** when only the method name matches. Functions passed around as values, and code chosen while the program runs, are not seen.
 - Each question stands alone. There are no follow-ups.
-- It is built for one user on one computer.
+- It is built for one user on one computer. There are no accounts, so everyone who can open it sees and can remove every project.
 
 ## Learn how it works
 

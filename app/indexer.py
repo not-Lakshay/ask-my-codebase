@@ -1,10 +1,15 @@
-"""Clone a repo, work out which files changed, and store their chunks. Also the background job worker."""
+"""Fetch a repo or unpack an upload, work out which files changed, and store their chunks. Also the background job worker."""
 
+import io
 import logging
 import os
 import re
+import shutil
+import stat
 import subprocess
 import threading
+import zipfile
+import zlib
 
 from app import config, db, graph, llm
 from app.chunking import chunk_file
@@ -15,10 +20,14 @@ TEXT_FILES = tuple(
     ".py .js .jsx .mjs .cjs .ts .tsx .java .go .rs .c .h .cpp .hpp .cs .rb .php .kt .swift .scala .sh .ps1 .sql "
     ".html .css .vue .svelte .md .rst .txt .toml .yaml .yml .json Dockerfile Makefile".split()
 )
-SKIP = re.compile(r"(^|/)(node_modules|vendor|dist|build)/|(^|/)(package-lock\.json|pnpm-lock\.yaml)$|\.min\.(js|css)$")
+SKIP = re.compile(r"(^|/)(node_modules|vendor|dist|build|\.?venv|site-packages|\.next|\.git)/|(^|/)(package-lock\.json|pnpm-lock\.yaml)$|\.min\.(js|css)$")
 MAX_FILE_BYTES = 300_000
 MAX_LINE_CHARS = 2_000  # longer lines mean minified or generated files
 MAX_FILES = 5_000
+MAX_UPLOAD_BYTES = 50_000_000
+UPLOAD = "upload:"  # stands where a GitHub URL would, followed by the project's name
+# Names Windows cannot store or treats specially, and git's own files, which could change what git runs.
+UNSAFE_PART = re.compile(r'[<>:"|?*\x00-\x1f]|[. ]$|^\.git|^git~|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', re.I)
 BATCH = 32
 
 
@@ -32,6 +41,61 @@ def clean_url(url):
 
 def repo_dir(repo_id):
     return config.DATA_DIR / "repos" / str(repo_id)
+
+
+def _upload_file(repo_id):
+    return config.DATA_DIR / "uploads" / f"{repo_id}.zip"
+
+
+def _wanted(path):
+    return path.endswith(TEXT_FILES) and not SKIP.search(path)
+
+
+def _safe(path):
+    return all(part and not UNSAFE_PART.search(part) for part in path.split("/"))
+
+
+def files_in_zip(data):
+    """{path: bytes} of the text files in a zip somebody else made. Raises ValueError if it cannot be used."""
+    files, room = {}, MAX_UPLOAD_BYTES
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for entry in z.infolist():
+                path = entry.filename.replace("\\", "/")
+                if entry.is_dir() or entry.file_size > MAX_FILE_BYTES or not _wanted(path):
+                    continue
+                with z.open(entry) as f:
+                    files[path] = f.read(MAX_FILE_BYTES + 1)  # the size a zip claims may be a lie
+                room -= len(files[path])
+                if room < 0 or len(files) > MAX_FILES:
+                    raise ValueError("That project is too large.")
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error):
+        raise ValueError("That zip file could not be read. It may be damaged or have a password.")
+    return files
+
+
+def add_upload(name, files):
+    """Queue uploaded files, {path: bytes}, as a project. The same name again replaces it. Returns the repo id."""
+    name = re.sub(r"[^\w .-]", "", name).strip()[:80] or "Project"
+    files = {path: data for path, data in files.items() if _wanted(path) and _safe(path)}
+    while files and all("/" in p for p in files) and len({p.split("/")[0] for p in files}) == 1:
+        files = {p.split("/", 1)[1]: data for p, data in files.items()}  # drop folders that hold everything
+    if not files:
+        raise ValueError("No code or text files were found in it.")
+    if len(files) > MAX_FILES:
+        raise ValueError(f"That project has {len(files)} text files; the limit is {MAX_FILES}.")
+    url = UPLOAD + name
+    busy = db.query("SELECT 1 FROM jobs j JOIN repos r ON r.id = j.repo_id WHERE r.url = %s AND j.status IN ('queued', 'running')", (url,))
+    if busy:
+        raise ValueError(f"{name} is still being read. Try again when it is done.")
+    repo_id = _repo_id(url)
+    target = _upload_file(repo_id)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(target.with_suffix(".part"), "w", zipfile.ZIP_DEFLATED) as z:
+        for path, data in files.items():
+            z.writestr(path, data)
+    os.replace(target.with_suffix(".part"), target)
+    return enqueue(url)
 
 
 def _git(*args, cwd=None):
@@ -49,9 +113,22 @@ def _checkout(url, folder, ref):
     """Shallow-fetch one commit. The same steps work for the first clone and for updates."""
     folder.mkdir(parents=True, exist_ok=True)
     _git("init", "-q", cwd=folder)
+    if url.startswith(UPLOAD):
+        return _unpack(_upload_file(folder.name), folder)
     _git("fetch", "-q", "--depth", "1", url, ref, cwd=folder)
     _git("reset", "-q", "--hard", "FETCH_HEAD", cwd=folder)
     return _git("rev-parse", "HEAD", cwd=folder).strip()
+
+
+def _unpack(upload, folder):
+    """Replace the files with the uploaded ones. Git then hashes them, so the rest works as for a clone."""
+    for old in folder.iterdir():
+        if old.name != ".git":
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    with zipfile.ZipFile(upload) as z:  # written by add_upload, so its paths are already checked
+        z.extractall(folder)
+    _git("add", "--all", "--force", cwd=folder)  # --force: a project's own .gitignore must not hide files
+    return _git("write-tree", cwd=folder).strip()
 
 
 def _tracked_files(folder):
@@ -61,7 +138,7 @@ def _tracked_files(folder):
         meta, path = entry.split("\t", 1)
         mode, sha, _ = meta.split()
         # 100644/100755 are regular files. Symlinks could point outside the repo, so they are skipped.
-        if mode.startswith("100") and path.endswith(TEXT_FILES) and not SKIP.search(path):
+        if mode.startswith("100") and _wanted(path):
             files[path] = sha
     return files
 
@@ -102,7 +179,7 @@ def _save_structure(conn, repo_id, file_id, found):
 
 
 def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text: None):
-    progress("Fetching code")
+    progress("Getting the code")
     folder = repo_dir(repo_id)
     commit = _checkout(url, folder, ref)
     current = _tracked_files(folder)
@@ -146,13 +223,31 @@ def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text:
     return len(changed)
 
 
+def remove(repo_id):
+    """Forget a project and delete its files. Raises ValueError while it is being read."""
+    gone = db.query(
+        """DELETE FROM repos r WHERE id = %s AND NOT EXISTS
+               (SELECT 1 FROM jobs WHERE repo_id = r.id AND status IN ('queued', 'running')) RETURNING id""", (repo_id,))
+    if not gone:
+        raise ValueError("This project is still being read, or is already gone.")
+
+    def retry(delete, path, error):  # git marks its files read-only, which stops Windows from deleting them
+        os.chmod(path, stat.S_IWRITE)
+        delete(path)
+
+    if repo_dir(repo_id).exists():
+        shutil.rmtree(repo_dir(repo_id), onexc=retry)
+    _upload_file(repo_id).unlink(missing_ok=True)
+
+
+def _repo_id(url):
+    return db.query("INSERT INTO repos (url) VALUES (%s) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id", (url,))[0]["id"]
+
+
 def enqueue(url):
     """Add a repo, or refresh it. Returns the repo id. Does nothing if a job is already waiting."""
-    with db.pool.connection() as conn:
-        repo_id = conn.execute(
-            "INSERT INTO repos (url) VALUES (%s) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id", (url,)
-        ).fetchone()["id"]
-        conn.execute("INSERT INTO jobs (repo_id) VALUES (%s) ON CONFLICT DO NOTHING", (repo_id,))
+    repo_id = _repo_id(url)
+    db.query("INSERT INTO jobs (repo_id) VALUES (%s) ON CONFLICT DO NOTHING", (repo_id,))
     return repo_id
 
 

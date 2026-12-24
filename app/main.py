@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from app import config, db, graph, indexer
 from app.answer import ask
@@ -47,6 +48,9 @@ class RepoIn(BaseModel):
     url: str = Field(max_length=300)
 
 
+_Files = TypeAdapter(dict[str, str])
+
+
 class QuestionIn(BaseModel):
     repo_id: int
     question: str = Field(min_length=3, max_length=1000)
@@ -72,6 +76,54 @@ def add_repo(body: RepoIn):
     except ValueError as e:
         raise HTTPException(422, str(e))
     return {"id": indexer.enqueue(url)}
+
+
+@app.delete("/api/repos/{repo_id}", status_code=204)
+def remove_repo(repo_id: int):
+    try:
+        indexer.remove(repo_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/upload-rules")
+def upload_rules():
+    """What is worth sending, so that a browser can leave out the rest of a folder."""
+    return {"endings": indexer.TEXT_FILES, "skip": indexer.SKIP.pattern, "max_file_bytes": indexer.MAX_FILE_BYTES,
+            "max_bytes": indexer.MAX_UPLOAD_BYTES}
+
+
+# PUT rather than POST: browsers never let another website send one here without asking first.
+@app.put("/api/uploads", status_code=202, dependencies=[Depends(rate_limit)])
+async def upload(request: Request, name: str):
+    """Add a project from this computer. The body is a zip file, or JSON of the form {path: text}."""
+    body = bytearray()
+    async for part in request.stream():
+        body += part
+        if len(body) > indexer.MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"That is over the limit of {indexer.MAX_UPLOAD_BYTES // 1_000_000} MB.")
+
+    def save():
+        if request.headers.get("content-type") == "application/json":
+            files = {path: text.encode() for path, text in _Files.validate_json(bytes(body)).items()}
+        else:
+            files = indexer.files_in_zip(body)
+        return indexer.add_upload(name, files)
+
+    try:
+        return {"id": await run_in_threadpool(save)}
+    except ValidationError:
+        raise HTTPException(422, "Send files as {path: text}.")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.get("/api/repos/{repo_id}/file")
+def repo_file(repo_id: int, path: str):
+    """One file as text. Only files that were indexed can be opened."""
+    if not db.query("SELECT 1 FROM files WHERE repo_id = %s AND path = %s", (repo_id, path)):
+        raise HTTPException(404, "No such file")
+    return {"text": (indexer.repo_dir(repo_id) / path).read_text("utf-8", errors="replace")}
 
 
 @app.post("/api/ask", dependencies=[Depends(rate_limit)])

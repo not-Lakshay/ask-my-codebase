@@ -4,7 +4,7 @@ How to understand this project well enough to explain it and defend it.
 
 ## The 30-second version
 
-> It helps you understand code you did not write. You give it a GitHub repo. It cuts the code into functions, stores each one with a vector that captures its meaning, and works out which code depends on which. Then you can ask questions and get answers with links to the exact lines, or pick a function and see what would be affected by changing it. It runs entirely on my laptop. I measured search and answers on test questions, and removed two popular techniques because they made results worse.
+> It helps you understand code you did not write. You give it a GitHub repo or your own folder. It cuts the code into functions, stores each one with a vector that captures its meaning, and works out which code depends on which. Then you can ask questions and get answers with links to the exact lines, or pick a function and see what would be affected by changing it. It runs entirely on my laptop. I measured search and answers on test questions, and removed two popular techniques because they made results worse.
 
 The last sentence is the strongest one. Be ready to prove it (see [The numbers](#the-numbers)).
 
@@ -15,7 +15,8 @@ If someone asks who wrote the code, say it was built with AI. What you are showi
 **Adding a repo** (slow, happens in the background)
 
 ```
-URL -> job in Postgres -> git fetch -> which files changed?
+GitHub link -> job in Postgres -> git fetch --.
+upload ------> job in Postgres -> unpack -----+-> which files changed?
     -> parse (tree-sitter) -> cut into chunks -> embed (Ollama) -> store
     -> resolve names into a dependency graph
 ```
@@ -68,6 +69,8 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 **A job queue in Postgres.** Indexing takes minutes, so the API answers at once and a worker does the job. `FOR UPDATE SKIP LOCKED` lets several workers take different jobs without waiting for each other. A unique index makes it impossible to queue the same repo twice.
 
 **Only re-index what changed.** Git already keeps a hash of every file. Comparing hashes shows what changed without reading anything. Each file is saved in its own transaction, so after a crash the next run carries on where it stopped.
+
+**Uploads go through git too.** The uploaded files are put in a folder and handed to `git add`, which hashes them. From there an upload and a GitHub repo are the same thing, so uploading a new version also re-reads only the changed files. File names inside a zip are not trusted: a name like `../../evil.py` could otherwise write outside the project's folder (an attack called zip slip), so anything unusual is left out.
 
 **The whole graph is resolved again each time.** Changing one file can change what a name means in another. Re-resolving takes a fraction of a second; tracking exactly what to update would be complex and easy to get wrong.
 

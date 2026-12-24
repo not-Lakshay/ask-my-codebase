@@ -4,19 +4,63 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codebase Intelligence</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M8 9 24 8 17 24Z' fill='none' stroke='%235b7083' stroke-width='2'/><circle cx='8' cy='9' r='4' fill='%232f6fdb'/><circle cx='24' cy='8' r='3' fill='%235b7083'/><circle cx='17' cy='24' r='5' fill='%23e8590c'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%239fd0dc'/><circle cx='12' cy='12' r='8' fill='%23f7d774'/><circle cx='21' cy='21' r='8' fill='%23f5a98b'/><path d='M12 12 21 21' stroke='%2314313d' stroke-width='2'/><circle cx='12' cy='12' r='3' fill='%23fff' stroke='%2314313d' stroke-width='2'/><circle cx='21' cy='21' r='3' fill='%23fff' stroke='%2314313d' stroke-width='2'/></svg>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:ital,wght@0,400;0,600;0,800;1,800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<header>
-  <h1>Codebase Intelligence</h1>
-  <select id="repo" aria-label="Repo" hidden></select>
-  <button id="manage" class="quiet">Repos</button>
-  <p id="note" hidden></p>
-</header>
+<body data-view="home">
 
-<main>
+<main id="home">
+  <section id="intro">
+    <p id="brand">Codebase Intelligence</p>
+    <h1>Which project do you want to understand?</h1>
+    <p id="lead">Get a map of its files, ask it questions, and see what a change would affect.</p>
+    <p id="note" hidden></p>
+    <div id="adding">
+      <form id="add">
+        <input id="url" aria-label="GitHub link" placeholder="Paste a GitHub link" autocomplete="off" required>
+        <button>Add project</button>
+      </form>
+      <div id="drop">
+        <strong>Or drop a folder or .zip here</strong>
+        <div class="row">
+          <button type="button" id="pick-folder" class="plain">Choose a folder</button>
+          <button type="button" id="pick-zip" class="plain">Choose a .zip</button>
+        </div>
+        <p class="dim">Only code and text files are read. They stay on the computer this app runs on.</p>
+        <input id="folder" type="file" webkitdirectory hidden>
+        <input id="zip" type="file" accept=".zip" hidden>
+      </div>
+      <p id="repo-status" role="status"></p>
+      <div id="tries"><span>Try</span></div>
+    </div>
+  </section>
+  <section id="projects" aria-labelledby="projects-title">
+    <h2 id="projects-title">Your projects</h2>
+    <ul id="cards"></ul>
+    <p id="no-projects" hidden>Projects you add appear here, each with its own map.</p>
+  </section>
+</main>
+
+<main id="work">
+  <section id="stage" aria-label="Dependency map">
+    <canvas id="map" aria-label="Map of files and what they depend on. Use the Impact search to explore it by keyboard."></canvas>
+    <div id="controls">
+      <label class="chip"><input type="checkbox" id="show-tests"> Tests and examples</label>
+      <button id="cycles" class="chip" aria-pressed="false" hidden></button>
+      <button id="fit" class="chip">Fit</button>
+    </div>
+    <p id="legend"></p>
+    <p id="empty" hidden></p>
+  </section>
+
   <section id="panel" aria-label="Questions and impact">
+    <div id="title">
+      <a href="#" id="back">All projects</a>
+      <h1 id="name"></h1>
+      <p id="size" class="dim"></p>
+    </div>
     <div class="tabs" role="tablist">
       <button role="tab" id="tab-ask" aria-controls="ask-view" aria-selected="true">Ask</button>
       <button role="tab" id="tab-impact" aria-controls="impact-view" aria-selected="false" tabindex="-1">Impact</button>
@@ -45,32 +89,16 @@
     <div id="impact-view" role="tabpanel" aria-labelledby="tab-impact" hidden>
       <input id="find" type="search" aria-label="Find a file, function or class" placeholder="Find a file, function or class" autocomplete="off">
       <ul id="matches"></ul>
-      <div id="impact"><p class="dim">Pick a file on the map, or search for a function, to see what depends on it.</p></div>
+      <div id="impact"></div>
     </div>
     <p id="stats" class="dim"></p>
   </section>
 
-  <section id="stage" aria-label="Dependency map">
-    <canvas id="map" aria-label="Map of files and what they depend on. Use the Impact search to explore it by keyboard."></canvas>
-    <div id="controls">
-      <label class="chip"><input type="checkbox" id="show-tests"> Tests and examples</label>
-      <button id="cycles" class="chip" aria-pressed="false" hidden></button>
-      <button id="fit" class="chip">Fit</button>
-    </div>
-    <p id="legend"></p>
-    <p id="empty" hidden></p>
-  </section>
+  <aside id="code" aria-labelledby="code-title" hidden>
+    <div class="row"><h2 id="code-title" class="path"></h2><a id="code-link" target="_blank" rel="noopener">GitHub</a><button id="code-close" class="plain">Close</button></div>
+    <div id="code-body" tabindex="0"><div id="code-mark"></div><pre id="code-numbers" aria-hidden="true"></pre><pre id="code-text"></pre></div>
+  </aside>
 </main>
-
-<dialog id="repos-dialog" aria-labelledby="repos-title">
-  <div class="row"><h2 id="repos-title">Repos</h2><button id="close" class="quiet">Close</button></div>
-  <form id="add">
-    <input id="url" aria-label="GitHub URL" placeholder="https://github.com/owner/repo" autocomplete="off" required>
-    <button>Add</button>
-  </form>
-  <p id="repo-status" role="status"></p>
-  <ul id="repos"></ul>
-</dialog>
 
 <script src="map.js"></script>
 <script src="app.js"></script>
