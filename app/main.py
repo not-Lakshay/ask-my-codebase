@@ -1,0 +1,111 @@
+import json
+import logging
+import threading
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from app import config, db, indexer
+from app.answer import ask
+
+
+@asynccontextmanager
+async def lifespan(app):
+    db.start()
+    stop = threading.Event()
+    indexer.start_worker(stop)
+    yield
+    stop.set()
+
+
+app = FastAPI(title="Ask My Codebase", lifespan=lifespan)
+
+# shortcut: counts live in this process, move them to Redis when running more than one
+_recent = defaultdict(deque)
+
+
+def rate_limit(request: Request):
+    """Sliding window: at most N requests per client in any 60 seconds."""
+    now, calls = time.monotonic(), _recent[request.client.host]
+    while calls and calls[0] <= now - 60:
+        calls.popleft()
+    if len(calls) >= config.RATE_LIMIT_PER_MINUTE:
+        wait = int(60 - (now - calls[0])) + 1
+        raise HTTPException(429, f"Too many requests. Try again in {wait} seconds.", {"Retry-After": str(wait)})
+    calls.append(now)
+
+
+class RepoIn(BaseModel):
+    url: str = Field(max_length=300)
+
+
+class QuestionIn(BaseModel):
+    repo_id: int
+    question: str = Field(min_length=3, max_length=1000)
+    mode: Literal["rag", "agent"] = "rag"
+
+
+@app.get("/")
+def index():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+
+@app.get("/api/repos")
+def list_repos():
+    return db.query(
+        """SELECT r.id, r.url, r.commit, j.status, j.progress,
+                  (SELECT count(*) FROM files WHERE repo_id = r.id) AS files,
+                  (SELECT count(*) FROM chunks WHERE repo_id = r.id) AS chunks
+           FROM repos r JOIN LATERAL (SELECT * FROM jobs WHERE repo_id = r.id ORDER BY id DESC LIMIT 1) j ON true
+           ORDER BY r.id"""
+    )
+
+
+@app.post("/api/repos", status_code=202, dependencies=[Depends(rate_limit)])
+def add_repo(body: RepoIn):
+    """Queue indexing and return at once. Posting the same URL again refreshes that repo."""
+    try:
+        url = indexer.clean_url(body.url)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"id": indexer.enqueue(url)}
+
+
+@app.post("/api/ask", dependencies=[Depends(rate_limit)])
+def ask_question(body: QuestionIn):
+    """Stream the answer as one JSON event per line."""
+    repo = db.query("SELECT id, commit FROM repos WHERE id = %s", (body.repo_id,))
+    if not repo:
+        raise HTTPException(404, "No such repo")
+    if not repo[0]["commit"]:
+        raise HTTPException(409, "This repo is still being indexed")
+
+    def lines():
+        try:
+            for event in ask(repo[0], body.question, body.mode):
+                yield json.dumps(event) + "\n"
+        except Exception:
+            logging.exception("Answer failed")
+            yield json.dumps({"type": "error", "message": "Something went wrong. Is Ollama running?"}) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+@app.get("/api/stats")
+def stats():
+    return db.query(
+        """SELECT count(*) AS requests,
+                  coalesce(round(100.0 * count(*) FILTER (WHERE cached) / nullif(count(*), 0)), 0)::int AS cache_hit_percent,
+                  percentile_cont(0.5) WITHIN GROUP (ORDER BY first_token_ms) AS first_token_p50_ms,
+                  percentile_cont(0.95) WITHIN GROUP (ORDER BY first_token_ms) AS first_token_p95_ms,
+                  percentile_cont(0.5) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE NOT cached) AS total_p50_ms,
+                  percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE NOT cached) AS total_p95_ms,
+                  coalesce(sum(tokens_in), 0)::int AS tokens_in, coalesce(sum(tokens_out), 0)::int AS tokens_out
+           FROM requests"""
+    )[0]

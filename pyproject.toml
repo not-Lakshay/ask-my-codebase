@@ -1,0 +1,24 @@
+[project]
+name = "ask-my-codebase"
+version = "0.1.0"
+description = "Ask questions about any GitHub repo and get answers that cite exact files and lines."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "psycopg[binary,pool]",
+    "pixeltable-pgserver",
+    "fastembed",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+link-mode = "copy"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
