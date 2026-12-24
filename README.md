@@ -6,7 +6,7 @@ Point it at a GitHub repo, or upload a folder or .zip, then:
 - **See** a map of how the files depend on each other, drawn like an atlas: folders are countries, files are towns, dependencies are roads.
 - **Check impact** before changing a file or function: everything that depends on it, with the line that proves it.
 
-Everything runs on your own computer with free local models. No API key.
+Everything runs on your own computer with free local models. No API key. It can also run [online for other people](docs/DEPLOY.md), with hosted models.
 
 **[Try the demo](https://ask-my-codebase.vercel.app)**. It is a recording: full maps of [Flask](https://github.com/pallets/flask), [Express](https://github.com/expressjs/express) and [Click](https://github.com/pallets/click) with real answers, but no live model, because Vercel cannot run one.
 
@@ -23,7 +23,7 @@ uv run uvicorn app.main:app --port 8010
 
 Open http://localhost:8010, then paste a GitHub link or upload a project. Postgres comes bundled as a Python package, so there is no database to install. Data is kept in `.ask-my-codebase` in your home folder.
 
-Settings are environment variables: `CHAT_MODEL`, `EMBED_MODEL`, `OLLAMA_URL`, `DATABASE_URL`, `AMC_DATA_DIR` and `RATE_LIMIT_PER_MINUTE`.
+Settings are environment variables: `CHAT_MODEL`, `EMBED_MODEL`, `OLLAMA_URL`, `DATABASE_URL`, `AMC_DATA_DIR` and `RATE_LIMIT_PER_MINUTE`. For an online copy also `PUBLIC`, `AI_URL` and `AI_KEY`; see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## How well it works
 
@@ -77,7 +77,7 @@ The reasons and alternatives are in the [study guide](docs/STUDY_GUIDE.md).
 - Dependencies are read from Python and JavaScript only. Other languages can be asked about but have no map.
 - A link is **confirmed** when the name was followed to one definition, and **inferred** when only the method name matches. Functions passed around as values, and code chosen while the program runs, are not seen.
 - Each question stands alone. There are no follow-ups.
-- It is built for one user on one computer. There are no accounts, so everyone who can open it sees and can remove every project.
+- There are no accounts. On your own computer, everyone who can open the app sees and can remove every project. With `PUBLIC=1` each browser has its own private projects, and loses them if its cookies are cleared.
 
 ## Learn how it works
 

@@ -1,5 +1,6 @@
 import json
 import logging
+import secrets
 import threading
 import time
 from collections import defaultdict, deque
@@ -9,7 +10,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
@@ -27,6 +28,7 @@ async def lifespan(app):
     stop.set()
 
 
+STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Codebase Intelligence", lifespan=lifespan)
 
 # shortcut: counts live in this process, move them to Redis when running more than one
@@ -35,6 +37,8 @@ _recent = defaultdict(deque)
 
 def rate_limit(request: Request):
     """Sliding window: at most N requests per client in any 60 seconds."""
+    if len(_recent) > 10_000:
+        _recent.clear()  # so that a flood of addresses cannot fill the memory
     now, calls = time.monotonic(), _recent[request.client.host]
     while calls and calls[0] <= now - 60:
         calls.popleft()
@@ -42,6 +46,41 @@ def rate_limit(request: Request):
         wait = int(60 - (now - calls[0])) + 1
         raise HTTPException(429, f"Too many requests. Try again in {wait} seconds.", {"Retry-After": str(wait)})
     calls.append(now)
+
+
+VISITOR_ID_LENGTH = 43  # 32 random bytes, far too many to guess
+
+
+def visitor(request: Request):
+    """Whose projects to show. When public, each browser holds a secret id in a cookie, which home() hands out."""
+    if not config.PUBLIC:
+        return ""
+    who = request.cookies.get("visitor", "")
+    if len(who) < VISITOR_ID_LENGTH:
+        raise HTTPException(401, "Reload this page to start. It needs cookies, to keep your projects private.")
+    return who
+
+
+def owned(repo_id: int, who: str = Depends(visitor)):
+    """The project, if it belongs to this visitor. Other people's look exactly like ones that do not exist."""
+    repo = db.query("UPDATE repos SET used_at = now() WHERE id = %s AND owner = %s RETURNING id, commit", (repo_id, who))
+    if not repo:
+        raise HTTPException(404, "No such project")
+    return repo[0]
+
+
+def spend(who, what, limits, amount=1):
+    """Count something towards today's limits, or refuse it."""
+    if not config.PUBLIC:
+        return
+    for name, limit in zip((who, "everyone"), limits):
+        # Adding and reading in one statement: requests that arrive together cannot slip past the limit.
+        used = db.query(
+            """INSERT INTO daily VALUES ((now() AT TIME ZONE 'utc')::date, %s, %s, %s)
+               ON CONFLICT (day, who, what) DO UPDATE SET used = daily.used + excluded.used RETURNING used""", (name, what, amount))[0]["used"]
+        if used > limit:
+            whose = "This free site has reached its limit" if name == "everyone" else "You have reached the limit"
+            raise HTTPException(429, f"{whose} of {limit} {what} a day. It starts again at midnight UTC.")
 
 
 class RepoIn(BaseModel):
@@ -58,27 +97,28 @@ class QuestionIn(BaseModel):
 
 
 @app.get("/api/repos")
-def list_repos():
+def list_repos(who: str = Depends(visitor)):
     return db.query(
         """SELECT r.id, r.url, r.commit, j.status, j.progress,
                   (SELECT count(*) FROM files WHERE repo_id = r.id) AS files,
                   (SELECT count(*) FROM chunks WHERE repo_id = r.id) AS chunks
            FROM repos r JOIN LATERAL (SELECT * FROM jobs WHERE repo_id = r.id ORDER BY id DESC LIMIT 1) j ON true
-           ORDER BY r.id"""
+           WHERE r.owner = %s ORDER BY r.id""", (who,)
     )
 
 
 @app.post("/api/repos", status_code=202, dependencies=[Depends(rate_limit)])
-def add_repo(body: RepoIn):
+def add_repo(body: RepoIn, who: str = Depends(visitor)):
     """Queue indexing and return at once. Posting the same URL again refreshes that repo."""
     try:
         url = indexer.clean_url(body.url)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    return {"id": indexer.enqueue(url)}
+    spend(who, "projects", config.DAILY_PROJECTS)
+    return {"id": indexer.enqueue(url, who)}
 
 
-@app.delete("/api/repos/{repo_id}", status_code=204)
+@app.delete("/api/repos/{repo_id}", status_code=204, dependencies=[Depends(owned)])
 def remove_repo(repo_id: int):
     try:
         indexer.remove(repo_id)
@@ -90,12 +130,12 @@ def remove_repo(repo_id: int):
 def upload_rules():
     """What is worth sending, so that a browser can leave out the rest of a folder."""
     return {"endings": indexer.TEXT_FILES, "skip": indexer.SKIP.pattern, "max_file_bytes": indexer.MAX_FILE_BYTES,
-            "max_bytes": indexer.MAX_UPLOAD_BYTES}
+            "max_bytes": indexer.MAX_UPLOAD_BYTES, "public": config.PUBLIC, "keep_days": config.KEEP_DAYS}
 
 
 # PUT rather than POST: browsers never let another website send one here without asking first.
 @app.put("/api/uploads", status_code=202, dependencies=[Depends(rate_limit)])
-async def upload(request: Request, name: str):
+async def upload(request: Request, name: str, who: str = Depends(visitor)):
     """Add a project from this computer. The body is a zip file, or JSON of the form {path: text}."""
     body = bytearray()
     async for part in request.stream():
@@ -108,7 +148,8 @@ async def upload(request: Request, name: str):
             files = {path: text.encode() for path, text in _Files.validate_json(bytes(body)).items()}
         else:
             files = indexer.files_in_zip(body)
-        return indexer.add_upload(name, files)
+        spend(who, "projects", config.DAILY_PROJECTS)
+        return indexer.add_upload(name, files, who)
 
     try:
         return {"id": await run_in_threadpool(save)}
@@ -118,26 +159,26 @@ async def upload(request: Request, name: str):
         raise HTTPException(422, str(e))
 
 
-@app.get("/api/repos/{repo_id}/file")
+@app.get("/api/repos/{repo_id}/file", dependencies=[Depends(owned)])
 def repo_file(repo_id: int, path: str):
     """One file as text. Only files that were indexed can be opened."""
-    if not db.query("SELECT 1 FROM files WHERE repo_id = %s AND path = %s", (repo_id, path)):
+    text = indexer.file_text(repo_id, path)
+    if text is None:
         raise HTTPException(404, "No such file")
-    return {"text": (indexer.repo_dir(repo_id) / path).read_text("utf-8", errors="replace")}
+    return {"text": text}
 
 
 @app.post("/api/ask", dependencies=[Depends(rate_limit)])
-def ask_question(body: QuestionIn):
+def ask_question(body: QuestionIn, who: str = Depends(visitor)):
     """Stream the answer as one JSON event per line."""
-    repo = db.query("SELECT id, commit FROM repos WHERE id = %s", (body.repo_id,))
-    if not repo:
-        raise HTTPException(404, "No such repo")
-    if not repo[0]["commit"]:
+    repo = owned(body.repo_id, who)
+    if not repo["commit"]:
         raise HTTPException(409, "This repo is still being indexed")
+    spend(who, "questions", config.DAILY_QUESTIONS, 3 if body.mode == "agent" else 1)
 
     def lines():
         try:
-            for event in ask(repo[0], body.question, body.mode):
+            for event in ask(repo, body.question, body.mode):
                 yield json.dumps(event) + "\n"
         except Exception as e:
             logging.exception("Answer failed")
@@ -147,27 +188,26 @@ def ask_question(body: QuestionIn):
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
-@app.get("/api/repos/{repo_id}/graph")
+@app.get("/api/repos/{repo_id}/graph", dependencies=[Depends(owned)])
 def repo_graph(repo_id: int):
     return graph.file_graph(repo_id)
 
 
-@app.get("/api/repos/{repo_id}/symbols")
+@app.get("/api/repos/{repo_id}/symbols", dependencies=[Depends(owned)])
 def repo_symbols(repo_id: int, q: str):
     """Functions and classes to choose from when asking what a change affects."""
     return graph.find_symbols(repo_id, q)
 
 
-@app.get("/api/repos/{repo_id}/impact")
+@app.get("/api/repos/{repo_id}/impact", dependencies=[Depends(owned)])
 def repo_impact(repo_id: int, path: str | None = None, symbol_id: int | None = None):
     """What depends on one file or one symbol, each with the line of code that shows it."""
     if (path is None) == (symbol_id is None):
         raise HTTPException(422, "Give either a path or a symbol_id")
     results, lines = graph.impact(repo_id, path, symbol_id), {}
     for r in results:
-        # These paths come from our own database, never from the request.
         if r["path"] not in lines:
-            lines[r["path"]] = (indexer.repo_dir(repo_id) / r["path"]).read_text("utf-8", errors="replace").split("\n")
+            lines[r["path"]] = indexer.file_text(repo_id, r["path"]).split("\n")
         r["code"] = "".join(lines[r["path"]][r["line"] - 1 : r["line"]]).strip()
     return results
 
@@ -186,4 +226,14 @@ def stats():
     )[0]
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))  # last, so that /api wins
+@app.get("/")
+@app.get("/index.html", include_in_schema=False)
+def home(request: Request):
+    page = FileResponse(STATIC / "index.html", headers={"Cache-Control": "private, no-cache"})
+    if config.PUBLIC and len(request.cookies.get("visitor", "")) < VISITOR_ID_LENGTH:
+        # Lax, not strict: following a link to this site must not hand out a new id and lose the old one.
+        page.set_cookie("visitor", secrets.token_urlsafe(32), max_age=31_536_000, secure=True, httponly=True, samesite="lax")
+    return page
+
+
+app.mount("/", StaticFiles(directory=STATIC, html=True))  # last, so that /api wins

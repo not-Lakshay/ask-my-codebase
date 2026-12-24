@@ -29,7 +29,7 @@ def build(by_function):
     """Index Flask under its own name. It has no job, so it stays out of the app's repo list."""
     name = f"eval:flask:{'functions' if by_function else 'windows'}"
     repo_id = db.query(
-        "INSERT INTO repos (url) VALUES (%s) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id", (name,)
+        "INSERT INTO repos (url) VALUES (%s) ON CONFLICT (owner, url) DO UPDATE SET url = excluded.url RETURNING id", (name,)
     )[0]["id"]
     index_repo(repo_id, URL, COMMIT, by_function)
     return repo_id

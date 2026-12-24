@@ -191,10 +191,10 @@ wheels = [
 name = "codebase-intelligence"
 version = "0.1.0"
 source = { virtual = "." }
+default-groups = ["dev", "local"]
 dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
-    { name = "pixeltable-pgserver" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "tree-sitter" },
     { name = "tree-sitter-javascript" },
@@ -207,12 +207,14 @@ dev = [
     { name = "fastembed" },
     { name = "pytest" },
 ]
+local = [
+    { name = "pixeltable-pgserver" },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi" },
     { name = "httpx" },
-    { name = "pixeltable-pgserver" },
     { name = "psycopg", extras = ["binary", "pool"] },
     { name = "tree-sitter" },
     { name = "tree-sitter-javascript" },
@@ -225,6 +227,7 @@ dev = [
     { name = "fastembed" },
     { name = "pytest" },
 ]
+local = [{ name = "pixeltable-pgserver" }]
 
 [[package]]
 name = "colorama"

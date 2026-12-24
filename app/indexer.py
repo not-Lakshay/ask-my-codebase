@@ -23,8 +23,12 @@ TEXT_FILES = tuple(
 SKIP = re.compile(r"(^|/)(node_modules|vendor|dist|build|\.?venv|site-packages|\.next|\.git)/|(^|/)(package-lock\.json|pnpm-lock\.yaml)$|\.min\.(js|css)$")
 MAX_FILE_BYTES = 300_000
 MAX_LINE_CHARS = 2_000  # longer lines mean minified or generated files
-MAX_FILES = 5_000
-MAX_UPLOAD_BYTES = 50_000_000
+MAX_FILES = 1_000 if config.PUBLIC else 5_000
+MAX_UPLOAD_BYTES = 10_000_000 if config.PUBLIC else 50_000_000
+MAX_PROJECT_BYTES = 3_000_000 if config.PUBLIC else 50_000_000  # the text that gets read, after skipping
+MAX_CHUNKS = 5_000 if config.PUBLIC else 100_000  # per project, so that one cannot push out everybody else's
+MAX_CLONE_BYTES = 100_000_000  # when public: the largest file git may write, which includes the download
+MAX_ATTEMPTS = 3
 UPLOAD = "upload:"  # stands where a GitHub URL would, followed by the project's name
 # Names Windows cannot store or treats specially, and git's own files, which could change what git runs.
 UNSAFE_PART = re.compile(r'[<>:"|?*\x00-\x1f]|[. ]$|^\.git|^git~|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', re.I)
@@ -74,7 +78,7 @@ def files_in_zip(data):
     return files
 
 
-def add_upload(name, files):
+def add_upload(name, files, owner=""):
     """Queue uploaded files, {path: bytes}, as a project. The same name again replaces it. Returns the repo id."""
     name = re.sub(r"[^\w .-]", "", name).strip()[:80] or "Project"
     files = {path: data for path, data in files.items() if _wanted(path) and _safe(path)}
@@ -85,25 +89,30 @@ def add_upload(name, files):
     if len(files) > MAX_FILES:
         raise ValueError(f"That project has {len(files)} text files; the limit is {MAX_FILES}.")
     url = UPLOAD + name
-    busy = db.query("SELECT 1 FROM jobs j JOIN repos r ON r.id = j.repo_id WHERE r.url = %s AND j.status IN ('queued', 'running')", (url,))
+    busy = db.query("""SELECT 1 FROM jobs j JOIN repos r ON r.id = j.repo_id
+                       WHERE r.owner = %s AND r.url = %s AND j.status IN ('queued', 'running')""", (owner, url))
     if busy:
         raise ValueError(f"{name} is still being read. Try again when it is done.")
-    repo_id = _repo_id(url)
+    repo_id = _repo_id(url, owner)
     target = _upload_file(repo_id)
     target.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(target.with_suffix(".part"), "w", zipfile.ZIP_DEFLATED) as z:
         for path, data in files.items():
             z.writestr(path, data)
     os.replace(target.with_suffix(".part"), target)
-    return enqueue(url)
+    return enqueue(url, owner)
 
 
 def _git(*args, cwd=None):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    # A stranger may name a huge repo: the shell stops git before it fills the server.
+    limit = ["sh", "-c", f'ulimit -f {MAX_CLONE_BYTES // 512}; exec "$@"', "sh"] if config.PUBLIC else []
     r = subprocess.run(
-        ["git", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", *args],
+        [*limit, "git", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", *args],
         cwd=cwd, env=env, capture_output=True, encoding="utf-8", timeout=600,
     )
+    if limit and r.returncode and "index-pack" in r.stderr:
+        raise RuntimeError("This project is too large to download here.")
     if r.returncode:
         raise RuntimeError(f"git {args[0]} failed: {r.stderr.strip()[-300:]}")
     return r.stdout
@@ -125,6 +134,8 @@ def _unpack(upload, folder):
     for old in folder.iterdir():
         if old.name != ".git":
             shutil.rmtree(old) if old.is_dir() else old.unlink()
+    if not upload.exists():
+        raise RuntimeError("The uploaded files are gone, because the server restarted. Upload the project again.")
     with zipfile.ZipFile(upload) as z:  # written by add_upload, so its paths are already checked
         z.extractall(folder)
     _git("add", "--all", "--force", cwd=folder)  # --force: a project's own .gitignore must not hide files
@@ -185,17 +196,25 @@ def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text:
     current = _tracked_files(folder)
     if len(current) > MAX_FILES:
         raise RuntimeError(f"Repo has {len(current)} text files; the limit is {MAX_FILES}")
+    size = sum(s for p in current if (s := (folder / p).stat().st_size) <= MAX_FILE_BYTES)
+    if size > MAX_PROJECT_BYTES:
+        raise RuntimeError(f"This project has {size / 1e6:.1f} MB of text; the limit is {MAX_PROJECT_BYTES / 1e6:.0f} MB")
 
     stored = {r["path"]: r["sha"] for r in db.query("SELECT path, sha FROM files WHERE repo_id = %s", (repo_id,))}
     gone = [p for p in stored if p not in current]
     db.query("DELETE FROM files WHERE repo_id = %s AND path = ANY(%s)", (repo_id, gone))
 
     changed = [p for p in current if stored.get(p) != current[p]]
+    total = db.query("SELECT count(*) AS n FROM chunks c JOIN files f ON f.id = c.file_id WHERE c.repo_id = %s AND f.path <> ALL(%s)",
+                     (repo_id, changed))[0]["n"]
     for n, path in enumerate(changed, 1):
         progress(f"Indexing file {n} of {len(changed)}")
         text = _read(folder / path)
         found = parse(path, text) if by_function else Structure()
         chunks = chunk_file(text, found.definitions)
+        total += len(chunks)
+        if total > MAX_CHUNKS:
+            raise RuntimeError(f"This project has too many functions and sections; the limit is {MAX_CHUNKS}")
         vectors = []
         for i in range(0, len(chunks), BATCH):
             vectors += llm.embed([f"{path} {c.symbol}\n{c.content}" for c in chunks[i : i + BATCH]])
@@ -203,7 +222,8 @@ def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text:
         with db.pool.connection() as conn:
             conn.execute("DELETE FROM files WHERE repo_id = %s AND path = %s", (repo_id, path))
             file_id = conn.execute(
-                "INSERT INTO files (repo_id, path, sha) VALUES (%s, %s, %s) RETURNING id", (repo_id, path, current[path])
+                "INSERT INTO files (repo_id, path, sha, content) VALUES (%s, %s, %s, %s) RETURNING id",
+                (repo_id, path, current[path], text),
             ).fetchone()["id"]
             _save_structure(conn, repo_id, file_id, found)
             conn.cursor().executemany(
@@ -230,32 +250,58 @@ def remove(repo_id):
                (SELECT 1 FROM jobs WHERE repo_id = r.id AND status IN ('queued', 'running')) RETURNING id""", (repo_id,))
     if not gone:
         raise ValueError("This project is still being read, or is already gone.")
+    _delete_folder(repo_id)
+    _upload_file(repo_id).unlink(missing_ok=True)
 
+
+def _delete_folder(repo_id):
     def retry(delete, path, error):  # git marks its files read-only, which stops Windows from deleting them
         os.chmod(path, stat.S_IWRITE)
         delete(path)
 
     if repo_dir(repo_id).exists():
         shutil.rmtree(repo_dir(repo_id), onexc=retry)
-    _upload_file(repo_id).unlink(missing_ok=True)
 
 
-def _repo_id(url):
-    return db.query("INSERT INTO repos (url) VALUES (%s) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id", (url,))[0]["id"]
+def file_text(repo_id, path):
+    """The text of an indexed file, or None. Empty for files that were skipped as too large or generated."""
+    found = db.query("SELECT content FROM files WHERE repo_id = %s AND path = %s", (repo_id, path))
+    return found[0]["content"] if found else None
 
 
-def enqueue(url):
+def _repo_id(url, owner=""):
+    return db.query(
+        """INSERT INTO repos (owner, url) VALUES (%s, %s)
+           ON CONFLICT (owner, url) DO UPDATE SET used_at = now() RETURNING id""", (owner, url))[0]["id"]
+
+
+def enqueue(url, owner=""):
     """Add a repo, or refresh it. Returns the repo id. Does nothing if a job is already waiting."""
-    repo_id = _repo_id(url)
+    repo_id = _repo_id(url, owner)
     db.query("INSERT INTO jobs (repo_id) VALUES (%s) ON CONFLICT DO NOTHING", (repo_id,))
     return repo_id
+
+
+def make_room():
+    """Delete projects nobody has opened for a while, and the ones opened longest ago when the database is nearly full."""
+    old = db.query(
+        """SELECT id FROM (
+               SELECT id, used_at, sum((SELECT count(*) FROM chunks WHERE repo_id = r.id)) OVER (ORDER BY used_at DESC, id) AS stored
+               FROM repos r) sizes
+           WHERE used_at < now() - make_interval(days => %s) OR stored > %s""", (config.KEEP_DAYS, config.MAX_STORED_CHUNKS))
+    for repo in old:
+        try:
+            remove(repo["id"])
+        except ValueError:
+            pass  # waiting to be read, so somebody wants it
+    db.query("DELETE FROM daily WHERE day < now() - interval '2 days'")
 
 
 def run_next_job():
     """Claim and run one job. Returns False when the queue is empty."""
     # SKIP LOCKED lets several workers claim different jobs without waiting for each other.
     claimed = db.query(
-        """UPDATE jobs SET status = 'running' WHERE id = (
+        """UPDATE jobs SET status = 'running', attempts = attempts + 1 WHERE id = (
                SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
            ) RETURNING id, repo_id, (SELECT url FROM repos WHERE repos.id = repo_id) AS url"""
     )
@@ -264,17 +310,27 @@ def run_next_job():
     job = claimed[0]
     report = lambda text: db.query("UPDATE jobs SET progress = %s WHERE id = %s", (text, job["id"]))
     try:
+        if config.PUBLIC:
+            make_room()
         changed = index_repo(job["repo_id"], job["url"], progress=report)
         status, message = "done", f"{changed} files updated"
     except Exception as e:
         logging.exception("Indexing %s failed", job["url"])
-        status, message = "failed", str(e)
+        known = isinstance(e, (RuntimeError, llm.ModelError))  # others may hold details of the server
+        status, message = "failed", str(e) if known else "Something went wrong. The server log has the details."
     db.query("UPDATE jobs SET status = %s, progress = %s, finished_at = now() WHERE id = %s", (status, message, job["id"]))
+    if config.PUBLIC:  # everything needed later is in the database, so strangers' code does not stay on the disk
+        _delete_folder(job["repo_id"])
+        if status == "done":
+            _upload_file(job["repo_id"]).unlink(missing_ok=True)
     return True
 
 
 def start_worker(stop: threading.Event):
     # shortcut: assumes one worker process, track a heartbeat per job before running several
+    # A project that brings the server down must not do so again on every restart.
+    db.query("""UPDATE jobs SET status = 'failed', finished_at = now(), progress = 'The server stopped each time it read this project.'
+                WHERE status = 'running' AND attempts >= %s""", (MAX_ATTEMPTS,))
     db.query("UPDATE jobs SET status = 'queued' WHERE status = 'running'")
 
     def loop():

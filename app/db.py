@@ -11,14 +11,17 @@ SCHEMA = f"""
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS repos (
     id serial PRIMARY KEY,
-    url text UNIQUE NOT NULL,
-    commit text
+    owner text NOT NULL DEFAULT '',  -- a visitor's secret id, or '' when the app is not public
+    url text NOT NULL,
+    commit text,
+    used_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS files (
     id serial PRIMARY KEY,
     repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE,
     path text NOT NULL,
     sha text NOT NULL,
+    content text NOT NULL DEFAULT '',  -- kept here because an online server loses its disk whenever it sleeps
     UNIQUE (repo_id, path)
 );
 CREATE TABLE IF NOT EXISTS chunks (
@@ -86,6 +89,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE,
     status text NOT NULL DEFAULT 'queued',
     progress text NOT NULL DEFAULT '',
+    attempts int NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
     finished_at timestamptz
 );
@@ -106,6 +110,20 @@ CREATE TABLE IF NOT EXISTS requests (
     tokens_in int NOT NULL,
     tokens_out int NOT NULL
 );
+-- What each visitor, and everyone together, has used today.
+CREATE TABLE IF NOT EXISTS daily (
+    day date NOT NULL,
+    who text NOT NULL,
+    what text NOT NULL,
+    used int NOT NULL,
+    PRIMARY KEY (day, who, what)
+);
+-- Databases made before the app could be public.
+ALTER TABLE repos ADD COLUMN IF NOT EXISTS owner text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS used_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE repos DROP CONSTRAINT IF EXISTS repos_url_key;
+ALTER TABLE files ADD COLUMN IF NOT EXISTS content text NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS repos_owner_url ON repos (owner, url);
 """
 
 _server = None  # keeps the bundled Postgres alive; it stops when this process exits
@@ -123,7 +141,8 @@ def start():
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
         _server = pixeltable_pgserver.get_server(config.DATA_DIR / "pg")
         url = _server.get_uri()
-    pool = ConnectionPool(url, kwargs={"row_factory": dict_row}, open=True)
+    # check: an online database drops idle connections when it goes to sleep
+    pool = ConnectionPool(url, kwargs={"row_factory": dict_row}, check=ConnectionPool.check_connection, open=True)
     atexit.register(pool.close)
     with pool.connection() as conn:
         conn.execute(SCHEMA)

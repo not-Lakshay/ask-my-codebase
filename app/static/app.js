@@ -4,7 +4,7 @@ const EXAMPLES = ['What does this project do?', 'Where does the program start?',
 const TESTS = /(^|\/)(tests?|__tests__|examples?|benchmarks?|docs)\/|(^|\/)test_|[._](test|spec)\./
 const MAP_LEGEND = 'Each town is a file, bigger when more files use it. Each country is a folder. Roads join files that use each other, dashed when inferred.'
 
-let repos = [], repo = null, graph = null, sources = []
+let repos = [], repo = null, graph = null, sources = [], rules
 const map = new DependencyMap($('map'), path => path ? showImpact({ path }) : clearMarks())
 
 function el(tag, text = '', props = {}, ...children) {
@@ -95,7 +95,7 @@ const remove = r => confirm(`Remove ${nameOf(r)}? Its map and answers are delete
 // Sends a zip as it is, or the text files of a folder. files: [{ path, file }]
 const upload = (name, files) => adding(async () => {
   say('repo-status', `Reading ${name}…`)
-  const rules = await getJson('/api/upload-rules'), skip = new RegExp(rules.skip), zip = files.length === 1 && /\.zip$/i.test(files[0].path)
+  const skip = new RegExp(rules.skip), zip = files.length === 1 && /\.zip$/i.test(files[0].path)
   if (!zip) files = files.filter(f => rules.endings.some(e => f.path.endsWith(e)) && !skip.test(f.path) && f.file.size <= rules.max_file_bytes)
   if (!files.length) throw new Error(`No code or text files were found in ${name}.`)
   if (files.reduce((sum, f) => sum + f.file.size, 0) > rules.max_bytes) throw new Error(`${name} is over the limit of ${rules.max_bytes / 1e6} MB.`)
@@ -358,7 +358,7 @@ $('ask').onsubmit = async event => {
   loadStats()
 }
 
-$('ask').onchange = () => $('mode-help').textContent = $('ask').elements.mode.value === 'agent' ? 'Explores step by step' : 'One search, then an answer'
+$('ask').onchange = () => $('mode-help').textContent = $('ask').elements.mode.value !== 'agent' ? 'One search, then an answer' : rules?.public ? 'Step by step, counts as 3' : 'Explores step by step'
 
 async function loadStats() {
   const s = await getJson('/api/stats'), sec = ms => ms == null ? '–' : (ms / 1000).toFixed(1) + ' s'
@@ -430,5 +430,11 @@ if (window.DEMO) {
   $('projects-title').textContent = 'Projects to explore'
 }
 
-loadRepos().then(show).catch(e => say(window.DEMO ? 'note' : 'repo-status', e.message, true))
+async function loadRules() {
+  if (window.DEMO) return
+  rules = await getJson('/api/upload-rules')
+  if (rules.public) $('privacy').textContent = `The code of projects you add, from GitHub too, is stored in an online database (Neon) and sent to an AI service (Cloudflare) to answer questions. Do not add secret code. Your projects are visible only in this browser and are deleted after ${rules.keep_days} days without a visit.`
+}
+
+loadRules().then(loadRepos).then(show).catch(e => say(window.DEMO ? 'note' : 'repo-status', e.message, true))
 loadStats().catch(() => {})

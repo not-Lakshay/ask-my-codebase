@@ -14,7 +14,7 @@ from app.main import repo_file, repo_impact
 from evals.run import COMMIT, HERE, URL, build
 
 NOTE = ("This online version is a recording. The maps and impact are complete, and the answers are real ones from a small "
-        "local model, so some are wrong. Adding your own project needs the full app, which runs on a computer with the model.")
+        "local model, so some are wrong. Adding your own project needs the full app.")
 OTHERS = {
     "https://github.com/expressjs/express": ("43fca52d28a422c8be48fd489cbd4f2d6152bab6", "LICENSE", [
         "What happens when a request comes in?", "How does Express send a JSON response?", "How are view templates found and rendered?",
@@ -61,7 +61,7 @@ for number, url in enumerate([*OTHERS, URL], 1):
     else:
         commit, licence, questions = OTHERS[url]
         # Like the eval copies, it has no job, so it stays out of the app's list of projects.
-        repo_id = db.query("INSERT INTO repos (url) VALUES (%s) ON CONFLICT (url) DO UPDATE SET url = excluded.url RETURNING id",
+        repo_id = db.query("INSERT INTO repos (url) VALUES (%s) ON CONFLICT (owner, url) DO UPDATE SET url = excluded.url RETURNING id",
                            (f"demo:{url}",))[0]["id"]
         index_repo(repo_id, url, commit)
         answers = record(repo_id, url, questions)

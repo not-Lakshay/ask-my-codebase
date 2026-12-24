@@ -7,7 +7,7 @@ import time
 from psycopg.types.json import Jsonb
 
 from app import config, db, graph, llm
-from app.indexer import repo_dir
+from app.indexer import file_text
 from app.search import search
 
 MAX_AGENT_STEPS = 5
@@ -70,7 +70,7 @@ class Sources:
 
 
 def _read_lines(repo_id, path, start, end):
-    lines = (repo_dir(repo_id) / path).read_text("utf-8", errors="replace").split("\n")
+    lines = file_text(repo_id, path).split("\n")
     start = min(max(start, 1), len(lines))
     end = min(end, len(lines))
     return {"path": path, "symbol": "", "start_line": start, "end_line": end, "content": "\n".join(lines[start - 1 : end])}

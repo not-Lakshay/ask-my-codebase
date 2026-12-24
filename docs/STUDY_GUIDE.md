@@ -4,7 +4,7 @@ How to understand this project well enough to explain it and defend it.
 
 ## The 30-second version
 
-> It helps you understand code you did not write. You give it a GitHub repo or your own folder. It cuts the code into functions, stores each one with a vector that captures its meaning, and works out which code depends on which. Then you can ask questions and get answers with links to the exact lines, or pick a function and see what would be affected by changing it. It runs entirely on my laptop. I measured search and answers on test questions, and removed two popular techniques because they made results worse.
+> It helps you understand code you did not write. You give it a GitHub repo or your own folder. It cuts the code into functions, stores each one with a vector that captures its meaning, and works out which code depends on which. Then you can ask questions and get answers with links to the exact lines, or pick a function and see what would be affected by changing it. It runs entirely on my laptop, and can also run online for other people. I measured search and answers on test questions, and removed two popular techniques because they made results worse.
 
 The last sentence is the strongest one. Be ready to prove it (see [The numbers](#the-numbers)).
 
@@ -17,7 +17,7 @@ If someone asks who wrote the code, say it was built with AI. What you are showi
 ```
 GitHub link -> job in Postgres -> git fetch --.
 upload ------> job in Postgres -> unpack -----+-> which files changed?
-    -> parse (tree-sitter) -> cut into chunks -> embed (Ollama) -> store
+    -> parse (tree-sitter) -> cut into chunks -> embed (a model) -> store
     -> resolve names into a dependency graph
 ```
 
@@ -41,7 +41,8 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 | `app/db.py` | The tables. Everything else is built around them |
 | `app/parsing.py` | What is written in one file: definitions, imports, calls |
 | `app/graph.py` | What those names refer to. `Resolver.call` decides confirmed or inferred |
-| `app/main.py` | The API, streaming and rate limiting |
+| `app/main.py` | The API, streaming, limits, and `owned`, which keeps visitors' projects apart |
+| `app/llm.py` | One set of functions for two kinds of model service: local and online |
 | `evals/run.py` | How quality is measured |
 
 ## The ideas, in plain words
@@ -79,6 +80,12 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 **The commit is part of the cache key.** After an update, old answers can never be found, so there is no cache to clear at the right moment.
 
 **The agent is given search results before it can choose.** See finding 3 below. The page also warns when an answer cites nothing.
+
+**Files are kept in the database, not on the disk.** A free online server loses its disk whenever it sleeps. The code viewer, impact and the agent all need the files later, so their text is stored next to everything else. The disk is only a workbench while a project is being read.
+
+**A secret id instead of accounts.** Online, each browser gets a long random id in a cookie, and every project belongs to one id. Every request checks the owner in one place, `owned`. Someone else's project gives the same "not found" as one that does not exist, so nobody can even learn that it is there. The price: no password to lose, but clearing cookies loses the projects.
+
+**Limits at several levels.** Per minute (in memory), per visitor per day and for everyone per day (in the database, so a restart does not reset them). A visitor can clear cookies to get a new id, so only the limit for everyone truly protects the free AI allowance. Adding and reading the counter is one statement: two requests at the same moment cannot both take the last place.
 
 **No LangChain.** RAG here is a search, a string and an HTTP call. Writing it out keeps every step visible.
 
@@ -132,11 +139,17 @@ Say this before someone else does: 40 questions is small, they are all about one
 
 **What happens if it crashes while indexing?** Finished files are kept. When the server starts, unfinished jobs go back in the queue and skip the finished files.
 
-**How would you scale it to many users?** The model is the bottleneck, since one GPU answers about one question at a time. Move it to a hosted API or several GPU servers. Then run workers as separate processes, move rate limits from memory to Redis, and add logins. The database is the last thing to worry about.
+**How would you scale it to many users?** The model is the bottleneck, since one GPU answers about one question at a time. Move it to a hosted API or several GPU servers. The online setup already does this. Then run workers as separate processes, move the per-minute limit from memory to Redis, and add logins. The database is the last thing to worry about.
 
 **What is still wrong with it?** During an update, new code is searchable before the update ends, so a link can point at slightly wrong lines. A job that hangs is not retried until a restart. Functions passed as values are not seen by the graph. Saying these yourself makes a better impression than being caught.
 
-**Why is the online demo only a recording?** Vercel runs short tasks without a GPU. This needs a model in memory, a worker that is always on, and a database. A live version would need a hosted model and database, which cost money.
+**Why is the Vercel demo only a recording?** Vercel runs short tasks. This needs a worker that keeps running and a database. The recording also opens at once and cannot run out of free allowance. The full app can run online on Render, Neon and Cloudflare; [DEPLOY.md](DEPLOY.md) shows how.
+
+**Why Render, Neon and Cloudflare?** Render runs an ordinary long-lived program for free. Neon is ordinary Postgres with the vector extension. Cloudflare hosts the same embedding model used locally, and its free allowance fits this app. Groq was the first idea, but its free plan allows 100 requests a day and 8,000 tokens a minute, and one agent answer can need more than that.
+
+**What if someone adds a huge or harmful project?** Git is stopped once a file it writes passes 100 MB. Then there are limits on files, text and pieces. A project that brings the server down is given up after three tries, so it cannot do so on every restart. Code is only read, never run.
+
+**How do you know it fits a small server?** It was run on Linux with Render's limits, 512 MB of memory and a tenth of a processor, and a stand-in for the AI service. Memory peaked at 199 MB, while refusing the Linux kernel. Flask took 28 seconds to read. Real AI calls add to that.
 
 **Why does the graph miss some callers?** It reads code without running it. Flask calls your view functions through a table filled at run time, so there is no direct call to see.
 

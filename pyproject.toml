@@ -8,17 +8,18 @@ dependencies = [
     "uvicorn",
     "httpx",
     "psycopg[binary,pool]",
-    "pixeltable-pgserver",
     "tree-sitter",
     "tree-sitter-python",
     "tree-sitter-javascript",
 ]
 
 [dependency-groups]
+local = ["pixeltable-pgserver"]  # the bundled Postgres; an online server uses DATABASE_URL instead
 dev = ["pytest", "fastembed"]  # fastembed: the reranker, used only by evals
 
 [tool.uv]
 package = false
+default-groups = ["local", "dev"]
 link-mode = "copy"
 
 [tool.pytest.ini_options]

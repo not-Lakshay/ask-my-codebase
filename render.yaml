@@ -1,0 +1,28 @@
+# The full app online: Render runs it, Neon keeps the data, Cloudflare runs the models. Setup: docs/DEPLOY.md
+services:
+  - type: web
+    name: codebase-intelligence
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: uv sync --frozen --no-default-groups
+    # Render's proxy puts the visitor's address in a header; the last option makes the app believe it.
+    startCommand: .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips '*'
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: UV_PROJECT_ENVIRONMENT
+        value: .venv
+      - key: PUBLIC
+        value: "1"
+      - key: CHAT_MODEL
+        value: "@cf/google/gemma-4-26b-a4b-it"
+      - key: EMBED_MODEL
+        value: "@cf/qwen/qwen3-embedding-0.6b"
+      - key: AI_URL # https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1
+        sync: false
+      - key: AI_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
