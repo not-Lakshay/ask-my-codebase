@@ -1,4 +1,9 @@
-"""Find the chunks that best answer a question: vector + keyword search, merged, then reranked."""
+"""Find the chunks that best answer a question.
+
+The app searches by meaning (vectors) and puts code the question names outright first ("default" mode).
+Keyword search, fusion and reranking are the usual next steps, but they scored worse here, so only
+evals/run.py uses them. See evals/results/retrieval.md.
+"""
 
 import re
 from functools import lru_cache
@@ -6,9 +11,29 @@ from functools import lru_cache
 from app import config, db, llm
 
 CANDIDATES = 20
-MODES = ("vector", "keyword", "hybrid", "rerank")
-
 COLUMNS = "c.id, f.path, c.symbol, c.start_line, c.end_line, c.content"
+
+
+def names_in(question):
+    """Words that look like code: open_session, Config.from_file, `flash`, run(), or a question of one word."""
+    words = re.findall(r"[A-Za-z_$][\w$]*(?:\.[\w$]+)*", question)
+    return [
+        w for w in words
+        if "_" in w or "." in w or re.search("[a-z][A-Z]", w) or len(words) == 1 or f"`{w}`" in question or f"{w}(" in question
+    ]
+
+
+def named_chunks(repo_id, question):
+    """Chunks holding the definitions of functions and classes that the question mentions by name."""
+    names = names_in(question)
+    return names and db.query(
+        f"""SELECT {COLUMNS} FROM symbols s JOIN files f ON f.id = s.file_id
+            JOIN LATERAL (SELECT * FROM chunks WHERE file_id = s.file_id AND s.start_line BETWEEN start_line AND end_line
+                          ORDER BY start_line DESC LIMIT 1) c ON true
+            WHERE s.repo_id = %s AND (s.qualname = ANY(%s) OR s.name = ANY(%s))
+            ORDER BY f.path ~ '(^|/)tests?/', s.qualname <> ALL(%s), s.id LIMIT 3""",
+        (repo_id, names, names, names),
+    )
 
 
 def vector_search(repo_id, question):
@@ -52,7 +77,10 @@ def rerank(question, rows):
     return [r for _, r in sorted(zip(scores, rows), key=lambda pair: pair[0], reverse=True)]
 
 
-def search(repo_id, question, k=6, mode="rerank"):
+def search(repo_id, question, k=6, mode="default"):
+    if mode == "default":
+        rows = [*named_chunks(repo_id, question), *vector_search(repo_id, question)]
+        return list({r["id"]: r for r in rows}.values())[:k]
     if mode == "vector":
         return vector_search(repo_id, question)[:k]
     if mode == "keyword":

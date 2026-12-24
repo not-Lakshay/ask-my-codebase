@@ -1,7 +1,7 @@
 [project]
-name = "ask-my-codebase"
+name = "codebase-intelligence"
 version = "0.1.0"
-description = "Ask questions about any GitHub repo and get answers that cite exact files and lines."
+description = "Ask questions about a GitHub repo, see its dependency graph, and find what a change would affect."
 requires-python = ">=3.12"
 dependencies = [
     "fastapi",
@@ -9,11 +9,13 @@ dependencies = [
     "httpx",
     "psycopg[binary,pool]",
     "pixeltable-pgserver",
-    "fastembed",
+    "tree-sitter",
+    "tree-sitter-python",
+    "tree-sitter-javascript",
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = ["pytest", "fastembed"]  # fastembed: the reranker, used only by evals
 
 [tool.uv]
 package = false

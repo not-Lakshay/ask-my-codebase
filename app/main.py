@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import config, db, indexer
+from app import config, db, graph, indexer
 from app.answer import ask
 from app.llm import ModelError
 
@@ -25,7 +26,7 @@ async def lifespan(app):
     stop.set()
 
 
-app = FastAPI(title="Ask My Codebase", lifespan=lifespan)
+app = FastAPI(title="Codebase Intelligence", lifespan=lifespan)
 
 # shortcut: counts live in this process, move them to Redis when running more than one
 _recent = defaultdict(deque)
@@ -50,11 +51,6 @@ class QuestionIn(BaseModel):
     repo_id: int
     question: str = Field(min_length=3, max_length=1000)
     mode: Literal["rag", "agent"] = "rag"
-
-
-@app.get("/")
-def index():
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 @app.get("/api/repos")
@@ -99,6 +95,31 @@ def ask_question(body: QuestionIn):
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
+@app.get("/api/repos/{repo_id}/graph")
+def repo_graph(repo_id: int):
+    return graph.file_graph(repo_id)
+
+
+@app.get("/api/repos/{repo_id}/symbols")
+def repo_symbols(repo_id: int, q: str):
+    """Functions and classes to choose from when asking what a change affects."""
+    return graph.find_symbols(repo_id, q)
+
+
+@app.get("/api/repos/{repo_id}/impact")
+def repo_impact(repo_id: int, path: str | None = None, symbol_id: int | None = None):
+    """What depends on one file or one symbol, each with the line of code that shows it."""
+    if (path is None) == (symbol_id is None):
+        raise HTTPException(422, "Give either a path or a symbol_id")
+    results, lines = graph.impact(repo_id, path, symbol_id), {}
+    for r in results:
+        # These paths come from our own database, never from the request.
+        if r["path"] not in lines:
+            lines[r["path"]] = (indexer.repo_dir(repo_id) / r["path"]).read_text("utf-8", errors="replace").split("\n")
+        r["code"] = "".join(lines[r["path"]][r["line"] - 1 : r["line"]]).strip()
+    return results
+
+
 @app.get("/api/stats")
 def stats():
     return db.query(
@@ -111,3 +132,6 @@ def stats():
                   coalesce(sum(tokens_in), 0)::int AS tokens_in, coalesce(sum(tokens_out), 0)::int AS tokens_out
            FROM requests"""
     )[0]
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))  # last, so that /api wins

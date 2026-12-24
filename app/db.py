@@ -1,3 +1,5 @@
+import atexit
+
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -33,6 +35,52 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS chunks_repo ON chunks (repo_id);
 CREATE INDEX IF NOT EXISTS chunks_file ON chunks (file_id);
 CREATE INDEX IF NOT EXISTS chunks_words ON chunks USING gin (words);
+CREATE TABLE IF NOT EXISTS symbols (
+    id serial PRIMARY KEY,
+    repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE,
+    file_id int NOT NULL REFERENCES files ON DELETE CASCADE,
+    qualname text NOT NULL,
+    name text NOT NULL,
+    kind text NOT NULL,
+    start_line int NOT NULL,
+    end_line int NOT NULL
+);
+CREATE INDEX IF NOT EXISTS symbols_file ON symbols (file_id);
+CREATE INDEX IF NOT EXISTS symbols_name ON symbols (repo_id, name);
+-- What each file mentions, exactly as written. Kept so that one changed file does not mean re-parsing all.
+CREATE TABLE IF NOT EXISTS refs (
+    id serial PRIMARY KEY,
+    repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE,
+    file_id int NOT NULL REFERENCES files ON DELETE CASCADE,
+    symbol_id int REFERENCES symbols ON DELETE CASCADE,
+    kind text NOT NULL,
+    target text NOT NULL,
+    line int NOT NULL,
+    name text,
+    alias text,
+    load_time text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refs_repo ON refs (repo_id);
+CREATE INDEX IF NOT EXISTS refs_file ON refs (file_id);
+CREATE INDEX IF NOT EXISTS refs_symbol ON refs (symbol_id);
+-- The dependency graph: refs resolved to what they point at. Rebuilt whenever a repo changes.
+CREATE TABLE IF NOT EXISTS edges (
+    id serial PRIMARY KEY,
+    repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE,
+    kind text NOT NULL,
+    from_file int NOT NULL REFERENCES files ON DELETE CASCADE,
+    from_symbol int REFERENCES symbols ON DELETE CASCADE,
+    to_file int NOT NULL REFERENCES files ON DELETE CASCADE,
+    to_symbol int REFERENCES symbols ON DELETE CASCADE,
+    line int NOT NULL,
+    confirmed bool NOT NULL,
+    load_time text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS edges_repo ON edges (repo_id);
+CREATE INDEX IF NOT EXISTS edges_from_file ON edges (from_file);
+CREATE INDEX IF NOT EXISTS edges_to_file ON edges (to_file);
+CREATE INDEX IF NOT EXISTS edges_from_symbol ON edges (from_symbol);
+CREATE INDEX IF NOT EXISTS edges_to_symbol ON edges (to_symbol);
 CREATE TABLE IF NOT EXISTS jobs (
     id serial PRIMARY KEY,
     repo_id int NOT NULL REFERENCES repos ON DELETE CASCADE,
@@ -76,6 +124,7 @@ def start():
         _server = pixeltable_pgserver.get_server(config.DATA_DIR / "pg")
         url = _server.get_uri()
     pool = ConnectionPool(url, kwargs={"row_factory": dict_row}, open=True)
+    atexit.register(pool.close)
     with pool.connection() as conn:
         conn.execute(SCHEMA)
 

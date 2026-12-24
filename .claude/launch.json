@@ -1,6 +1,29 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "ask-my-codebase", "runtimeExecutable": ".venv\\Scripts\\python.exe", "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8000"], "port": 8000 }
+    {
+      "name": "ask-my-codebase",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "demo",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8001",
+        "-d",
+        "public"
+      ],
+      "port": 8001
+    }
   ]
 }

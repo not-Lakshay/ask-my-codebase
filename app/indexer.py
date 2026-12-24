@@ -6,12 +6,13 @@ import re
 import subprocess
 import threading
 
-from app import config, db, llm
+from app import config, db, graph, llm
 from app.chunking import chunk_file
+from app.parsing import Structure, parse
 
 GITHUB_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 TEXT_FILES = tuple(
-    ".py .js .jsx .ts .tsx .java .go .rs .c .h .cpp .hpp .cs .rb .php .kt .swift .scala .sh .ps1 .sql "
+    ".py .js .jsx .mjs .cjs .ts .tsx .java .go .rs .c .h .cpp .hpp .cs .rb .php .kt .swift .scala .sh .ps1 .sql "
     ".html .css .vue .svelte .md .rst .txt .toml .yaml .yml .json Dockerfile Makefile".split()
 )
 SKIP = re.compile(r"(^|/)(node_modules|vendor|dist|build)/|(^|/)(package-lock\.json|pnpm-lock\.yaml)$|\.min\.(js|css)$")
@@ -83,6 +84,23 @@ def search_words(text):
     return text + " " + " ".join(parts)
 
 
+def _save_structure(conn, repo_id, file_id, found):
+    ids = [
+        conn.execute(
+            """INSERT INTO symbols (repo_id, file_id, qualname, name, kind, start_line, end_line)
+               VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (repo_id, file_id, d.qualname, d.qualname.rpartition(".")[2], d.kind, d.start, d.end),
+        ).fetchone()["id"]
+        for d in found.definitions
+    ]
+    conn.cursor().executemany(
+        """INSERT INTO refs (repo_id, file_id, symbol_id, kind, target, line, name, alias, load_time)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+        [(repo_id, file_id, None if r.inside is None else ids[r.inside], r.kind, r.target, r.line, r.name, r.alias, r.when)
+         for r in found.refs],
+    )
+
+
 def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text: None):
     progress("Fetching code")
     folder = repo_dir(repo_id)
@@ -98,7 +116,9 @@ def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text:
     changed = [p for p in current if stored.get(p) != current[p]]
     for n, path in enumerate(changed, 1):
         progress(f"Indexing file {n} of {len(changed)}")
-        chunks = chunk_file(path, _read(folder / path), by_function)
+        text = _read(folder / path)
+        found = parse(path, text) if by_function else Structure()
+        chunks = chunk_file(text, found.definitions)
         vectors = []
         for i in range(0, len(chunks), BATCH):
             vectors += llm.embed([f"{path} {c.symbol}\n{c.content}" for c in chunks[i : i + BATCH]])
@@ -108,6 +128,7 @@ def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text:
             file_id = conn.execute(
                 "INSERT INTO files (repo_id, path, sha) VALUES (%s, %s, %s) RETURNING id", (repo_id, path, current[path])
             ).fetchone()["id"]
+            _save_structure(conn, repo_id, file_id, found)
             conn.cursor().executemany(
                 """INSERT INTO chunks (repo_id, file_id, symbol, start_line, end_line, content, embedding, words)
                    VALUES (%s, %s, %s, %s, %s, %s, %s,
@@ -118,6 +139,8 @@ def index_repo(repo_id, url, ref="HEAD", by_function=True, progress=lambda text:
                     for c, v in zip(chunks, vectors)
                 ],
             )
+    progress("Building dependency graph")
+    graph.build(repo_id)  # always, in case an earlier run stopped just before this line
     db.query("UPDATE repos SET commit = %s WHERE id = %s", (commit, repo_id))
     db.query("DELETE FROM answers WHERE repo_id = %s", (repo_id,))
     return len(changed)

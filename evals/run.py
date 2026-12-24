@@ -40,18 +40,19 @@ def is_right(chunk, question):
 def retrieval():
     repos = {"fixed windows": build(False), "functions": build(True)}
     setups = [("fixed windows", "vector"), ("functions", "vector"), ("functions", "keyword"),
-              ("functions", "hybrid"), ("functions", "rerank")]
+              ("functions", "hybrid"), ("functions", "rerank"), ("functions", "default")]
     search(repos["functions"], "warm up", mode="rerank")  # load models before timing anything
-    table = ["| Chunks | Search | Right in top 1 | Right in top 5 | MRR | Average time |", "|---|---|---|---|---|---|"]
-    for chunks, mode in setups:
+    table = ["| Asking by | Chunks | Search | Right in top 1 | Right in top 5 | MRR | Average time |", "|---|---|---|---|---|---|---|"]
+    for by, chunks, mode in [("meaning", *s) for s in setups] + [("name", *s) for s in setups[1:]]:
         ranks, started = [], time.perf_counter()
         for q in QUESTIONS:
-            found = search(repos[chunks], q["q"], k=10, mode=mode)
+            text = q["q"] if by == "meaning" else f"What does {re.search(r'(?:def|class) (\w+)', q['line'])[1]}() do?"
+            found = search(repos[chunks], text, k=10, mode=mode)
             ranks.append(next((i for i, c in enumerate(found, 1) if is_right(c, q)), None))
         ms = (time.perf_counter() - started) * 1000 / len(QUESTIONS)
         top = lambda k: sum(r is not None and r <= k for r in ranks)
         mrr = sum(1 / r for r in ranks if r) / len(ranks)
-        table.append(f"| {chunks} | {mode} | {top(1)}/30 | {top(5)}/30 | {mrr:.2f} | {ms:.0f} ms |")
+        table.append(f"| {by} | {chunks} | {mode} | {top(1)}/30 | {top(5)}/30 | {mrr:.2f} | {ms:.0f} ms |")
         print(table[-1], flush=True)
         print("   missed top 5:", [q["line"][:32] for q, r in zip(QUESTIONS, ranks) if r is None or r > 5], flush=True)
     return table

@@ -6,12 +6,13 @@ import time
 
 from psycopg.types.json import Jsonb
 
-from app import config, db, llm
+from app import config, db, graph, llm
 from app.indexer import repo_dir
 from app.search import search
 
 MAX_AGENT_STEPS = 5
 READ_LINES = 120
+MAX_USAGES = 8
 
 RULES = """You answer questions about one code repository, for a developer who is new to it.
 Use only the numbered sources you are given. After each claim, cite its source like [1] or [2].
@@ -24,7 +25,7 @@ You can call tools to find sources. Search first, then read files or search agai
 Stop calling tools and answer as soon as you have enough."""
 
 
-def _tool(name, description, **params):
+def _tool(name, description, /, **params):
     return {
         "type": "function",
         "function": {
@@ -45,6 +46,10 @@ TOOLS = [
         "read_file", f"Read {READ_LINES} lines of one file.",
         path=("string", "Path exactly as shown in a source or by list_files"), start_line=("integer", "First line, from 1"),
     ),
+    _tool(
+        "find_usages", "Find which code calls, imports or inherits from a function, method or class.",
+        name=("string", "Its name, like open_session or Config.from_file"),
+    ),
     _tool("list_files", "List file paths containing some text.", text=("string", "Part of a path, or empty for all")),
 ]
 
@@ -64,6 +69,27 @@ class Sources:
         return f"[{n}] {item['path']} lines {item['start_line']}-{item['end_line']}\n{item['content']}"
 
 
+def _read_lines(repo_id, path, start, end):
+    lines = (repo_dir(repo_id) / path).read_text("utf-8", errors="replace").split("\n")
+    start = min(max(start, 1), len(lines))
+    end = min(end, len(lines))
+    return {"path": path, "symbol": "", "start_line": start, "end_line": end, "content": "\n".join(lines[start - 1 : end])}
+
+
+def _find_usages(repo_id, name, sources):
+    matches = graph.find_symbols(repo_id, name, limit=1)
+    if not matches:
+        return "No function or class has that name. Try search_code."
+    found = matches[0]
+    direct = [u for u in graph.impact(repo_id, symbol_id=found["id"]) if u["steps"] == 1]
+    parts = [f"{len(direct)} places use {found['qualname']} from {found['path']}. The first {min(len(direct), MAX_USAGES)}:"]
+    for u in direct[:MAX_USAGES]:
+        certainty = "Confirmed" if u["confirmed"] else "Inferred from the method name only, so say it is uncertain"
+        snippet = sources.add(_read_lines(repo_id, u["path"], u["line"] - 2, u["line"] + 2))
+        parts.append(f"{certainty}. {u['symbol'] or 'File-level code'} ({u['kind']}, line {u['line']}):\n{snippet}")
+    return "\n\n".join(parts)
+
+
 def _run_tool(repo_id, name, args, sources):
     if name == "search_code":
         rows = search(repo_id, str(args["query"]), k=4)
@@ -79,11 +105,10 @@ def _run_tool(repo_id, name, args, sources):
         # The model picks this path, so only files we indexed ourselves may be opened.
         if not db.query("SELECT 1 FROM files WHERE repo_id = %s AND path = %s", (repo_id, path)):
             return "No such file. Use list_files to find the right path."
-        lines = (repo_dir(repo_id) / path).read_text("utf-8", errors="replace").split("\n")
-        start = min(max(int(args.get("start_line") or 1), 1), len(lines))
-        end = min(start + READ_LINES - 1, len(lines))
-        row = {"path": path, "symbol": "", "start_line": start, "end_line": end, "content": "\n".join(lines[start - 1 : end])}
-        return sources.add(row)
+        start = int(args.get("start_line") or 1)
+        return sources.add(_read_lines(repo_id, path, start, start + READ_LINES - 1))
+    if name == "find_usages":
+        return _find_usages(repo_id, str(args["name"]), sources)
     return f"Unknown tool {name}."
 
 

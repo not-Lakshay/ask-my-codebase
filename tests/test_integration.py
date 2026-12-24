@@ -6,16 +6,10 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer, config, db, indexer, llm, main, search
+from app import answer, db, indexer, llm, main, search
+from tests.conftest import fake_embed
 
-
-@pytest.fixture(scope="module", autouse=True)
-def database(tmp_path_factory):
-    config.DATA_DIR = tmp_path_factory.mktemp("data")
-    config.DATABASE_URL = None
-    db.start()
-    yield
-    db.pool.close()
+pytestmark = pytest.mark.usefixtures("database")
 
 
 @pytest.fixture(autouse=True)
@@ -24,10 +18,9 @@ def fakes(monkeypatch):
 
     def embed(texts):
         embedded.extend(texts)
-        return [json.dumps([1.0 if i == len(t) % config.EMBED_DIM else 0.0 for i in range(config.EMBED_DIM)]) for t in texts]
+        return fake_embed(texts)
 
     monkeypatch.setattr(llm, "embed", embed)
-    monkeypatch.setattr(search, "rerank", lambda question, rows: rows)
     main._recent.clear()
     return embedded
 
@@ -133,6 +126,26 @@ def test_agent_uses_tools_then_answers_and_cannot_read_outside_the_repo(origin, 
     assert seen[-1][1].startswith("Bad arguments")
     assert seen[-1][2].startswith("No such file")
     assert "check_password" in seen[-1][3]
+
+
+def test_impact_api_and_find_usages_cite_the_calling_line(index_files):
+    repo_id = index_files({"a.py": "def save():\n    pass\n", "b.py": "from a import save\n\ndef run():\n    save()\n"})
+    client = TestClient(main.app)
+    symbol = client.get(f"/api/repos/{repo_id}/symbols", params={"q": "save"}).json()[0]
+    users = client.get(f"/api/repos/{repo_id}/impact", params={"symbol_id": symbol["id"]}).json()
+    assert [(u["path"], u["line"], u["symbol"], u["code"], u["confirmed"]) for u in users] == [
+        ("b.py", 1, None, "from a import save", True), ("b.py", 4, "run", "save()", True)]
+    assert client.get(f"/api/repos/{repo_id}/impact", params={"path": "a.py"}).json()[0]["path"] == "b.py"
+    assert client.get(f"/api/repos/{repo_id}/impact").status_code == 422
+    assert len(client.get(f"/api/repos/{repo_id}/graph").json()["links"]) == 1
+
+    text = answer._run_tool(repo_id, "find_usages", {"name": "save"}, answer.Sources())
+    assert "Confirmed. run (call, line 4)" in text and "[2] b.py" in text
+
+
+def test_a_named_function_is_found_first(index_files):
+    repo_id = index_files({f"f{i}.py": f"def thing_{i}():\n    pass\n" for i in range(12)})
+    assert search.search(repo_id, "What does thing_7 do?")[0]["path"] == "f7.py"
 
 
 def test_agent_is_forced_to_stop(monkeypatch):

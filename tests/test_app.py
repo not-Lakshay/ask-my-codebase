@@ -4,32 +4,38 @@ from fastapi import HTTPException
 from app import main
 from app.answer import Sources, collect
 from app.chunking import MAX_LINES, OVERLAP, chunk_file
+from app.graph import find_cycles
 from app.indexer import clean_url, search_words
-from app.search import fuse
+from app.parsing import parse
+from app.search import fuse, names_in
+
+
+def chunks_of(path, code):
+    return chunk_file(code, parse(path, code).definitions)
 
 
 def test_python_is_split_by_function_and_no_line_is_lost():
     code = "import os\n\n@cache\ndef a():\n    return 1\n\nclass B:\n    def c(self):\n        pass\n\nprint(1)"
-    chunks = chunk_file("x.py", code)
+    chunks = chunks_of("x.py", code)
     assert [(c.symbol, c.start, c.end) for c in chunks] == [("", 1, 2), ("a", 3, 5), ("B", 7, 9), ("", 10, 11)]
 
 
 def test_large_class_is_opened_into_methods():
     body = "\n".join(f"        x = {i}" for i in range(50))
-    chunks = chunk_file("x.py", f"class Big:\n    y = 1\n    def a(self):\n{body}\n    def b(self):\n{body}")
+    chunks = chunks_of("x.py", f"class Big:\n    y = 1\n    def a(self):\n{body}\n    def b(self):\n{body}")
     assert [c.symbol for c in chunks] == ["Big", "Big.a", "Big.b"]
 
 
 def test_windows_overlap_and_cover_everything():
-    chunks = chunk_file("notes.md", "\n".join(f"line {i}" for i in range(1, 201)))
+    chunks = chunks_of("notes.md", "\n".join(f"line {i}" for i in range(1, 201)))
     assert chunks[0].end == MAX_LINES
     assert chunks[1].start == MAX_LINES + 1 - OVERLAP
     assert chunks[-1].end == 200
 
 
-def test_broken_python_falls_back_to_windows():
-    assert chunk_file("x.py", "def broken(:\n")[0].symbol == ""
-    assert chunk_file("x.py", "") == []
+def test_broken_and_empty_files_do_not_fail():
+    assert chunks_of("x.py", "def broken(:\n\ndef fine():\n    pass")[-1].end == 4
+    assert chunks_of("x.py", "") == []
 
 
 def test_only_github_urls_are_accepted():
@@ -80,3 +86,75 @@ def test_rate_limit_blocks_then_recovers(monkeypatch):
     assert e.value.status_code == 429
     now[0] += 61
     main.rate_limit(Request)
+
+
+def parsed(path, code):
+    found = parse(path, code)
+    return found, {(r.kind, r.target, r.name, r.alias, r.when) for r in found.refs}
+
+
+def test_python_structure():
+    found, refs = parsed("a.py", """
+import os.path as p
+from ..core import save as store, Base
+if TYPE_CHECKING:
+    from .types import Row
+
+@cached
+class Child(Base, mixins.Extra):
+    size = 1
+    # explains run
+    def run(self, helper):
+        from .late import thing
+        self.stop()
+        helper()
+        helper.go()
+        store()
+""")
+    assert [(d.qualname, d.kind, d.start, d.end) for d in found.definitions] == [("Child", "class", 7, 16), ("Child.run", "method", 10, 16)]
+    assert refs == {
+        ("import", "os.path", None, "p", "load"), ("import", "..core", "save", "store", "load"),
+        ("import", "..core", "Base", "Base", "load"), ("import", ".types", "Row", "Row", "typing"),
+        ("import", ".late", "thing", "thing", "lazy"), ("inherit", "Base", None, None, "load"),
+        ("inherit", "mixins.Extra", None, None, "load"), ("call", "cached", None, None, "load"),
+        ("call", "self.stop", None, None, "load"), ("call", "store", None, None, "load"),
+        ("call", "?.go", None, None, "load"),  # helper is a parameter, so nobody knows what it is
+    }
+
+
+def test_javascript_structure():
+    found, refs = parsed("a.jsx", """
+import React, { useState as state } from 'react'
+import * as api from './api'
+export { x } from './x'
+const { a, b: c } = require('./lib'), d = require('./lib').d
+/** Shows a page. */
+export default class Page extends React.Component {
+  load = () => { api.get(); this.go() }
+  render() { return <div><Button /></div> }
+}
+const twice = n => n(n)
+app.use = function use() { new Thing() }
+module.exports = twice
+""")
+    assert [(d.qualname, d.start) for d in found.definitions] == [("Page", 6), ("Page.load", 8), ("Page.render", 9), ("twice", 11), ("app.use", 12)]
+    assert refs == {
+        ("import", "react", "default", "React", "load"), ("import", "react", "useState", "state", "load"),
+        ("import", "./api", None, "api", "load"), ("import", "./x", "x", "x", "load"),
+        ("import", "./lib", "a", "a", "load"), ("import", "./lib", "b", "c", "load"), ("import", "./lib", "d", "d", "load"),
+        ("inherit", "React.Component", None, None, "load"), ("call", "api.get", None, None, "load"),
+        ("call", "this.go", None, None, "load"), ("call", "Button", None, None, "load"), ("call", "Thing", None, None, "load"),
+        ("export", "Page", None, None, "load"), ("export", "twice", None, None, "load"),
+    }
+
+
+def test_cycles():
+    assert find_cycles([(1, 2), (2, 3), (3, 1), (3, 4), (5, 6), (6, 5), (7, 1)]) == [[1, 2, 3], [5, 6]]
+    assert find_cycles([(1, 2), (1, 3), (2, 3)]) == []
+    assert find_cycles([(i, i + 1) for i in range(5000)] + [(5000, 0)]) == [list(range(5001))]
+
+
+def test_only_code_like_words_count_as_names():
+    assert names_in("What does open_session do in Config.from_file and MethodView?") == ["open_session", "Config.from_file", "MethodView"]
+    assert names_in("How do I run the app and flash a message?") == []
+    assert names_in("flash") == ["flash"] and names_in("what is run() for") == ["run"]

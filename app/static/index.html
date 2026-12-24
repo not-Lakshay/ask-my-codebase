@@ -3,189 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ask My Codebase</title>
-<style>
-:root { color-scheme: light dark; --bg: light-dark(#f7f6f3, #16181b); --card: light-dark(#fff, #1f2226);
-  --text: light-dark(#1c1e21, #e8e6e1); --dim: light-dark(#5d626a, #a0a5ad); --line: light-dark(#dcd9d2, #353a41);
-  --accent: light-dark(#0b6e4f, #5fd0a5); --on-accent: light-dark(#fff, #10241c); --bad: light-dark(#b3261e, #ff9a8f); }
-* { box-sizing: border-box; } [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
-main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
-h1 { font-size: 26px; margin: 0; } h2 { font-size: 16px; margin: 28px 0 8px; }
-p.sub { color: var(--dim); margin: 4px 0 24px; }
-form { display: flex; gap: 8px; flex-wrap: wrap; }
-label { width: 100%; font-weight: 600; font-size: 14px; }
-input, select, button { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; }
-input { flex: 1 1 260px; min-width: 0; }
-button { cursor: pointer; background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
-button:disabled { opacity: .55; cursor: default; }
-button.plain { background: none; color: var(--accent); padding: 2px 6px; font-size: 14px; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-ul { list-style: none; margin: 12px 0 0; padding: 0; }
-#repos li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }
-#repos label { width: auto; font-size: 15px; display: flex; gap: 8px; align-items: center; }
-#repos input { flex: none; }
-.dim { color: var(--dim); font-size: 14px; } .bad { color: var(--bad); }
-#steps li { color: var(--dim); font-size: 14px; }
-#answer { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-top: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
-#answer:empty { display: none; }
-code, pre { font: 13.5px/1.5 ui-monospace, Consolas, monospace; }
-#answer code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
-details { border: 1px solid var(--line); border-radius: 8px; background: var(--card); margin-top: 8px; }
-summary { padding: 8px 12px; cursor: pointer; font-size: 14px; overflow-wrap: anywhere; }
-details pre { margin: 0; padding: 12px; overflow-x: auto; border-top: 1px solid var(--line); }
-a { color: var(--accent); }
-</style>
+<title>Codebase Intelligence</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M8 9 24 8 17 24Z' fill='none' stroke='%235b7083' stroke-width='2'/><circle cx='8' cy='9' r='4' fill='%232f6fdb'/><circle cx='24' cy='8' r='3' fill='%235b7083'/><circle cx='17' cy='24' r='5' fill='%23e8590c'/></svg>">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
+<header>
+  <h1>Codebase Intelligence</h1>
+  <select id="repo" aria-label="Repo" hidden></select>
+  <button id="manage" class="quiet">Repos</button>
+  <p id="note" hidden></p>
+</header>
+
 <main>
-<h1>Ask My Codebase</h1>
-<p class="sub">Ask a question about a GitHub repo. Every answer links to the exact lines it came from.</p>
+  <section id="panel" aria-label="Questions and impact">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-ask" aria-controls="ask-view" aria-selected="true">Ask</button>
+      <button role="tab" id="tab-impact" aria-controls="impact-view" aria-selected="false" tabindex="-1">Impact</button>
+    </div>
 
-<form id="add">
-  <label for="url">Add a public GitHub repo</label>
-  <input id="url" placeholder="https://github.com/owner/repo" required>
-  <button>Add</button>
-</form>
-<ul id="repos" aria-label="Repos"></ul>
+    <div id="ask-view" role="tabpanel" aria-labelledby="tab-ask">
+      <form id="ask">
+        <input id="question" aria-label="Question" placeholder="Ask about this code" minlength="3" maxlength="1000" autocomplete="off" required>
+        <div class="row">
+          <fieldset>
+            <legend class="sr">How to answer</legend>
+            <label><input type="radio" name="mode" value="rag" checked><span>Quick</span></label>
+            <label><input type="radio" name="mode" value="agent"><span>Agent</span></label>
+          </fieldset>
+          <span class="dim" id="mode-help">One search, then an answer</span>
+          <button>Ask</button>
+        </div>
+      </form>
+      <div id="examples"></div>
+      <p id="status" role="status"></p>
+      <ol id="steps"></ol>
+      <div id="answer"></div>
+      <div id="sources"></div>
+    </div>
 
-<h2 id="ask-title">Question</h2>
-<form id="ask" aria-labelledby="ask-title">
-  <input id="question" aria-label="Question" placeholder="Where is authentication handled?" minlength="3" maxlength="1000" required>
-  <select id="mode" aria-label="Mode">
-    <option value="rag">Quick (one search)</option>
-    <option value="agent">Agent (explores)</option>
-  </select>
-  <button>Ask</button>
-</form>
-<p id="status" class="dim" role="status"></p>
-<ul id="steps"></ul>
-<div id="answer"></div>
-<div id="sources"></div>
-<p id="stats" class="dim"></p>
+    <div id="impact-view" role="tabpanel" aria-labelledby="tab-impact" hidden>
+      <input id="find" type="search" aria-label="Find a file, function or class" placeholder="Find a file, function or class" autocomplete="off">
+      <ul id="matches"></ul>
+      <div id="impact"><p class="dim">Pick a file on the map, or search for a function, to see what depends on it.</p></div>
+    </div>
+    <p id="stats" class="dim"></p>
+  </section>
+
+  <section id="stage" aria-label="Dependency map">
+    <canvas id="map" aria-label="Map of files and what they depend on. Use the Impact search to explore it by keyboard."></canvas>
+    <div id="controls">
+      <label class="chip"><input type="checkbox" id="show-tests"> Tests and examples</label>
+      <button id="cycles" class="chip" aria-pressed="false" hidden></button>
+      <button id="fit" class="chip">Fit</button>
+    </div>
+    <p id="legend"></p>
+    <p id="empty" hidden></p>
+  </section>
 </main>
 
-<script>
-const $ = id => document.getElementById(id)
-let repos = [], selected = null, sources = [], asked = null
+<dialog id="repos-dialog" aria-labelledby="repos-title">
+  <div class="row"><h2 id="repos-title">Repos</h2><button id="close" class="quiet">Close</button></div>
+  <form id="add">
+    <input id="url" aria-label="GitHub URL" placeholder="https://github.com/owner/repo" autocomplete="off" required>
+    <button>Add</button>
+  </form>
+  <p id="repo-status" role="status"></p>
+  <ul id="repos"></ul>
+</dialog>
 
-function el(tag, text, props = {}) { return Object.assign(document.createElement(tag), { textContent: text }, props) }
-function say(text, bad = false) { $('status').textContent = text; $('status').classList.toggle('bad', bad) }
-
-async function api(path, body) {
-  if (window.DEMO) return demoApi(path, body)
-  const r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  if (r.ok) return r
-  const { detail } = await r.json().catch(() => ({}))
-  throw new Error(typeof detail === 'string' ? detail : 'That request was not valid.')
-}
-
-// The hosted demo has no server: it replays answers recorded by evals/run.py.
-async function demoApi(path, body) {
-  const { repo, answers } = await (demoApi.data ??= fetch('demo.json').then(r => r.json()))
-  if (path === '/api/repos') return Response.json([repo])
-  if (path === '/api/stats') return Response.json({ requests: 0 })
-  const a = answers.find(a => a.question === body.question && a.mode === body.mode)
-  const events = [...a.steps, { type: 'sources', sources: a.sources }, { type: 'token', text: a.text }, { type: 'done', total_ms: a.total_ms }]
-  return new Response(events.map(e => JSON.stringify(e) + '\n').join(''))
-}
-
-async function setUpDemo() {
-  const { answers } = await demoApi.data
-  const select = el('select', '', { id: 'question', ariaLabel: 'Question', style: 'flex: 1 1 260px; min-width: 0' })
-  select.append(...new Set(answers.map(a => a.question)).values().map(q => el('option', q)))
-  $('question').replaceWith(select)
-  $('add').hidden = $('repos').hidden = true
-  document.querySelector('.sub').append(el('br', ''), window.DEMO)
-}
-
-async function loadRepos() {
-  const fresh = await (await api('/api/repos')).json()
-  const changed = JSON.stringify(fresh) !== JSON.stringify(repos)
-  repos = fresh
-  if (changed) {
-    selected ??= repos.find(r => r.commit)?.id
-    $('repos').replaceChildren(...repos.map(repo => {
-      const li = el('li', ''), label = el('label', ''), busy = ['queued', 'running'].includes(repo.status)
-      const radio = el('input', '', { type: 'radio', name: 'repo', checked: repo.id === selected, disabled: !repo.commit })
-      radio.onchange = () => selected = repo.id
-      label.append(radio, repo.url.replace('https://github.com/', ''))
-      const note = busy ? repo.progress || 'Waiting' : repo.status === 'failed' ? repo.progress : `${repo.files} files, ${repo.chunks} chunks`
-      const refresh = el('button', 'Update', { className: 'plain', disabled: busy, ariaLabel: 'Update ' + repo.url })
-      refresh.onclick = () => add(repo.url)
-      li.append(label, el('span', note, { className: repo.status === 'failed' ? 'dim bad' : 'dim' }), refresh)
-      return li
-    }))
-  }
-  if (repos.some(r => ['queued', 'running'].includes(r.status))) setTimeout(loadRepos, 1000)
-}
-
-async function add(url) {
-  try { await api('/api/repos', { url }); $('url').value = ''; say(''); await loadRepos() }
-  catch (e) { say(e.message, true) }
-}
-
-function sourceUrl(s) { return `${asked.url}/blob/${asked.commit}/${s.path.split('/').map(encodeURIComponent).join('/')}#L${s.start_line}-L${s.end_line}` }
-
-// Builds DOM nodes, never HTML strings: model output and repo code are untrusted.
-function renderAnswer(text) {
-  const nodes = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[\d+(?:, ?\d+)*\])/).flatMap(part => {
-    if (/^`.+`$/.test(part)) return el('code', part.slice(1, -1))
-    if (/^\*\*.+\*\*$/.test(part)) return el('strong', part.slice(2, -2).replaceAll('`', ''))
-    if (/^\[\d/.test(part)) return part.match(/\d+/g).map(n => sources[n - 1]
-      ? el('a', `[${n}]`, { href: sourceUrl(sources[n - 1]), target: '_blank', rel: 'noopener', title: sources[n - 1].path }) : `[${n}]`)
-    return part
-  })
-  $('answer').replaceChildren(...nodes)
-}
-
-function renderSources() {
-  $('sources').replaceChildren(...sources.map((s, i) => {
-    const d = el('details', ''), head = el('summary', `[${i + 1}] ${s.path}:${s.start_line}-${s.end_line} ${s.symbol} `)
-    head.append(el('a', 'GitHub', { href: sourceUrl(s), target: '_blank', rel: 'noopener' }))
-    d.append(head, el('pre', s.content))
-    return d
-  }))
-}
-
-const STEP = { search_code: a => `Searched for "${a.query}"`, read_file: a => `Read ${a.path} from line ${a.start_line ?? 1}`, list_files: a => `Listed files matching "${a.text ?? ''}"` }
-
-$('ask').onsubmit = async event => {
-  event.preventDefault()
-  asked = repos.find(r => r.id === selected)
-  if (!asked) return say('Add a repo first, then wait for it to finish indexing.', true)
-  const button = $('ask').querySelector('button')
-  let text = ''
-  sources = []; renderAnswer(''); renderSources(); $('steps').replaceChildren()
-  button.disabled = true; say('Searching the code…')
-  try {
-    const response = await api('/api/ask', { repo_id: asked.id, question: $('question').value, mode: $('mode').value })
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-    let buffer = '', finished = false
-    for (let r; !(r = await reader.read()).done;) {
-      const lines = (buffer + r.value).split('\n')
-      buffer = lines.pop()
-      for (const e of lines.map(JSON.parse)) {
-        if (e.type === 'token') { text += e.text; renderAnswer(text); say('Answering…') }
-        if (e.type === 'step') { text = ''; renderAnswer(''); $('steps').append(el('li', STEP[e.tool]?.(e.args) ?? e.tool)); say('Exploring…') }
-        if (e.type === 'sources') { sources = e.sources; renderSources() }
-        if (e.type === 'error') throw new Error(e.message)
-        if (e.type === 'done') { finished = true; say(`${window.DEMO ? 'Recorded answer, originally' : e.cached ? 'From cache' : 'Answered'} in ${(e.total_ms / 1000).toFixed(1)} s`) }
-      }
-    }
-    if (!finished) throw new Error('The connection dropped before the answer finished.')
-  } catch (e) { say(e.message, true) }
-  button.disabled = false
-  loadStats()
-}
-
-async function loadStats() {
-  const s = await (await api('/api/stats')).json(), sec = ms => ms == null ? '–' : (ms / 1000).toFixed(1) + ' s'
-  $('stats').textContent = s.requests ? `${s.requests} questions · ${s.cache_hit_percent}% from cache · first word: ${sec(s.first_token_p50_ms)} typical, ${sec(s.first_token_p95_ms)} slowest 5% · ${s.tokens_in + s.tokens_out} tokens` : ''
-}
-
-$('add').onsubmit = event => { event.preventDefault(); add($('url').value) }
-loadRepos().then(() => window.DEMO && setUpDemo()).catch(e => say(e.message, true)); loadStats().catch(() => {})
-</script>
+<script src="map.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

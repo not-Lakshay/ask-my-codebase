@@ -1,6 +1,5 @@
 """Split source files into chunks that are small enough to search and big enough to mean something."""
 
-import ast
 from dataclasses import dataclass
 
 MAX_LINES = 80
@@ -27,35 +26,30 @@ def _windows(lines, start, end, symbol=""):
         start = stop + 1 - OVERLAP
 
 
-def _python_blocks(body, prefix=""):
-    """Yield (symbol, first line, last line) for functions and classes, opening up large classes."""
-    for node in body:
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            continue
-        start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-        symbol = prefix + node.name
-        if isinstance(node, ast.ClassDef) and node.end_lineno - start >= MAX_LINES:
-            inner = list(_python_blocks(node.body, symbol + "."))
-            header_end = inner[0][1] - 1 if inner else node.end_lineno
-            yield symbol, start, header_end
-            yield from inner
-        else:
-            yield symbol, start, node.end_lineno
+def _blocks(definitions):
+    """Yield (symbol, first line, last line). Small classes stay whole; large ones are split by method."""
+    done = 0
+    for i, d in enumerate(definitions):
+        if d.end <= done:
+            continue  # already inside a class that was kept whole
+        end = d.end
+        if d.kind == "class" and d.end - d.start >= MAX_LINES:
+            following = definitions[i + 1] if i + 1 < len(definitions) else None
+            if following and following.start <= d.end:
+                end = following.start - 1  # just the class header; its methods come next
+        start = max(d.start, done + 1)
+        if start <= end:
+            yield d.qualname, start, end
+            done = end
 
 
-def chunk_file(path, text, by_function=True):
-    # split("\n"), not splitlines(): ast and GitHub do not count form feeds as line breaks
+def chunk_file(text, definitions=()):
+    """Cut a file at its definitions. Without any, the whole file becomes overlapping windows."""
+    # split("\n"), not splitlines(): parsers and GitHub do not count form feeds as line breaks
     lines = text.split("\n")
-    blocks = []
-    # shortcut: only Python is split by function, use tree-sitter when other languages matter
-    if by_function and path.endswith(".py"):
-        try:
-            blocks = list(_python_blocks(ast.parse(text).body))
-        except (SyntaxError, ValueError, RecursionError):
-            pass  # not valid for this Python version: fall back to windows
     chunks, next_line = [], 1
-    for symbol, start, end in blocks:
-        chunks += _windows(lines, next_line, start - 1)  # code between functions
+    for symbol, start, end in _blocks(definitions):
+        chunks += _windows(lines, next_line, start - 1)  # code between definitions
         chunks += _windows(lines, start, end, symbol)
         next_line = end + 1
     return chunks + list(_windows(lines, next_line, len(lines)))
