@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app import config, db, indexer
 from app.answer import ask
+from app.llm import ModelError
 
 
 @asynccontextmanager
@@ -90,9 +91,10 @@ def ask_question(body: QuestionIn):
         try:
             for event in ask(repo[0], body.question, body.mode):
                 yield json.dumps(event) + "\n"
-        except Exception:
+        except Exception as e:
             logging.exception("Answer failed")
-            yield json.dumps({"type": "error", "message": "Something went wrong. Is Ollama running?"}) + "\n"
+            message = str(e) if isinstance(e, ModelError) else "Something went wrong. The server log has the details."
+            yield json.dumps({"type": "error", "message": message}) + "\n"
 
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 

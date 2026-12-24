@@ -8,7 +8,7 @@
 :root { color-scheme: light dark; --bg: light-dark(#f7f6f3, #16181b); --card: light-dark(#fff, #1f2226);
   --text: light-dark(#1c1e21, #e8e6e1); --dim: light-dark(#5d626a, #a0a5ad); --line: light-dark(#dcd9d2, #353a41);
   --accent: light-dark(#0b6e4f, #5fd0a5); --on-accent: light-dark(#fff, #10241c); --bad: light-dark(#b3261e, #ff9a8f); }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
 main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
 h1 { font-size: 26px; margin: 0; } h2 { font-size: 16px; margin: 28px 0 8px; }
@@ -73,10 +73,30 @@ function el(tag, text, props = {}) { return Object.assign(document.createElement
 function say(text, bad = false) { $('status').textContent = text; $('status').classList.toggle('bad', bad) }
 
 async function api(path, body) {
+  if (window.DEMO) return demoApi(path, body)
   const r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (r.ok) return r
   const { detail } = await r.json().catch(() => ({}))
   throw new Error(typeof detail === 'string' ? detail : 'That request was not valid.')
+}
+
+// The hosted demo has no server: it replays answers recorded by evals/run.py.
+async function demoApi(path, body) {
+  const { repo, answers } = await (demoApi.data ??= fetch('demo.json').then(r => r.json()))
+  if (path === '/api/repos') return Response.json([repo])
+  if (path === '/api/stats') return Response.json({ requests: 0 })
+  const a = answers.find(a => a.question === body.question && a.mode === body.mode)
+  const events = [...a.steps, { type: 'sources', sources: a.sources }, { type: 'token', text: a.text }, { type: 'done', total_ms: a.total_ms }]
+  return new Response(events.map(e => JSON.stringify(e) + '\n').join(''))
+}
+
+async function setUpDemo() {
+  const { answers } = await demoApi.data
+  const select = el('select', '', { id: 'question', ariaLabel: 'Question', style: 'flex: 1 1 260px; min-width: 0' })
+  select.append(...new Set(answers.map(a => a.question)).values().map(q => el('option', q)))
+  $('question').replaceWith(select)
+  $('add').hidden = $('repos').hidden = true
+  document.querySelector('.sub').append(el('br', ''), window.DEMO)
 }
 
 async function loadRepos() {
@@ -150,7 +170,7 @@ $('ask').onsubmit = async event => {
         if (e.type === 'step') { text = ''; renderAnswer(''); $('steps').append(el('li', STEP[e.tool]?.(e.args) ?? e.tool)); say('Exploring…') }
         if (e.type === 'sources') { sources = e.sources; renderSources() }
         if (e.type === 'error') throw new Error(e.message)
-        if (e.type === 'done') { finished = true; say(`${e.cached ? 'From cache' : 'Answered'} in ${(e.total_ms / 1000).toFixed(1)} s`) }
+        if (e.type === 'done') { finished = true; say(`${window.DEMO ? 'Recorded answer, originally' : e.cached ? 'From cache' : 'Answered'} in ${(e.total_ms / 1000).toFixed(1)} s`) }
       }
     }
     if (!finished) throw new Error('The connection dropped before the answer finished.')
@@ -165,7 +185,7 @@ async function loadStats() {
 }
 
 $('add').onsubmit = event => { event.preventDefault(); add($('url').value) }
-loadRepos().catch(e => say(e.message, true)); loadStats().catch(() => {})
+loadRepos().then(() => window.DEMO && setUpDemo()).catch(e => say(e.message, true)); loadStats().catch(() => {})
 </script>
 </body>
 </html>

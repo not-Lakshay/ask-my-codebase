@@ -60,17 +60,24 @@ def retrieval():
 def answers():
     repo_id = build(True)
     table = ["| Mode | Cites the right function | Average time | Average tokens read |", "|---|---|---|---|"]
+    collect(_rag(repo_id, "warm up", Sources()))  # load models before timing anything
+    transcripts = []
     for name, run in (("rag", _rag), ("agent", _agent)):
         right, tokens, started = 0, 0, time.perf_counter()
         for q in QUESTIONS:
+            asked = time.perf_counter()
             result = collect(run(repo_id, q["q"], Sources()))
+            ms = round((time.perf_counter() - asked) * 1000)
             cited = {int(n) for group in re.findall(r"\[(\d+(?:, ?\d+)*)\]", result["text"]) for n in group.split(",")}
             ok = any(is_right(s, q) for i, s in enumerate(result["sources"], 1) if i in cited)
             right += ok
             tokens += result["in"]
+            transcripts.append({"question": q["q"], "mode": name, "right": ok, "total_ms": ms, **result})
             print(name, "ok  " if ok else "MISS", len(result["steps"]), "steps |", q["q"], flush=True)
         seconds = (time.perf_counter() - started) / len(QUESTIONS)
         table.append(f"| {name} | {right}/30 | {seconds:.1f} s | {tokens // len(QUESTIONS)} |")
+    (HERE / "results").mkdir(exist_ok=True)
+    (HERE / "results" / "answers.json").write_text(json.dumps(transcripts, indent=1), "utf-8")
     return table
 
 
