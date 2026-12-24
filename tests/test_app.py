@@ -122,6 +122,11 @@ class Child(Base, mixins.Extra):
     }
 
 
+def test_a_reassigned_name_is_not_trusted():
+    _, refs = parsed("a.py", "class A:\n    def make(cls):\n        cls.setup()\n    def other(self):\n        cls = pick()\n        return cls()")
+    assert refs == {("call", "cls.setup", None, None, "load"), ("call", "pick", None, None, "load")}
+
+
 def test_javascript_structure():
     found, refs = parsed("a.jsx", """
 import React, { useState as state } from 'react'

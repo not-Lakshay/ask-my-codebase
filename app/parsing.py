@@ -112,7 +112,7 @@ def _local_names(function):
         node = todo.pop()
         todo += node.named_children
         if node.type in ("parameters", "formal_parameters", "lambda_parameters", "as_pattern_target"):
-            names.update(_bound_by(node))
+            names.update(set(_bound_by(node)) - {"self", "cls"})  # as parameters, these mean the class we are in
         elif node.type in ("assignment", "for_statement", "for_in_clause", "for_in_statement"):
             names.update(_bound_by(node.child_by_field_name("left")))
         elif node.type == "variable_declarator" and not _required_module(node.child_by_field_name("value")):
@@ -121,7 +121,7 @@ def _local_names(function):
             names.update(_bound_by(node.child_by_field_name("parameter")))
         elif node.type in FUNCTIONS | CLASSES and node is not function:
             names.update(_bound_by(node.child_by_field_name("name")))
-    return names - {"self", "cls"}
+    return names
 
 
 def _string(node):

@@ -5,3 +5,6 @@ __pycache__/
 
 evals/__pycache__/
 .vercel/
+
+.vercel
+.env*

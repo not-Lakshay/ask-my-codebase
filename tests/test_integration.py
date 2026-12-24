@@ -2,7 +2,10 @@
 
 import json
 import subprocess
+import threading
+import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -57,6 +60,29 @@ def test_reindexing_only_touches_changed_files(origin, fakes):
     run_jobs()
     assert len(fakes) == 1 and "remove_item" in fakes[0]
     assert {r["path"] for r in db.query("SELECT path FROM files WHERE repo_id = %s", (repo_id,))} == {"login.py", "cart.py"}
+
+
+def test_the_graph_follows_changes_and_deletions(origin):
+    url, commit = origin
+
+    def links():
+        run_jobs()
+        return {(r["a"], r["b"], r["line"]) for r in db.query(
+            """SELECT a.path AS a, b.path AS b, e.line FROM edges e JOIN files a ON a.id = e.from_file
+               JOIN files b ON b.id = e.to_file WHERE e.repo_id = %s""", (repo_id,))}
+
+    commit(a="def f(): pass", b="from a import f\nf()", c="from b import f", broken="def oops(:\n  (")
+    repo_id = indexer.enqueue(url)
+    assert links() == {("b.py", "a.py", 1), ("b.py", "a.py", 2), ("c.py", "a.py", 1)}  # c gets f through b
+    assert db.query("SELECT 1 FROM chunks c JOIN files f ON f.id = c.file_id WHERE f.path = 'broken.py' AND c.repo_id = %s", (repo_id,))
+
+    commit(b="def f(): pass")  # c.py did not change, but what its import means did
+    indexer.enqueue(url)
+    assert links() == {("c.py", "b.py", 1)}
+
+    commit(b=None)
+    indexer.enqueue(url)
+    assert links() == set()
 
 
 def test_a_repo_is_queued_once_and_failures_are_reported(tmp_path):
@@ -143,6 +169,13 @@ def test_impact_api_and_find_usages_cite_the_calling_line(index_files):
     assert "Confirmed. run (call, line 4)" in text and "[2] b.py" in text
 
 
+def test_find_usages_does_not_hide_callers_beyond_the_limit(index_files):
+    callers = "\n".join(f"def user_{i}():\n    save()\n" for i in range(answer.MAX_USAGES + 3))
+    repo_id = index_files({"a.py": f"def save():\n    pass\n\n{callers}"})
+    text = answer._run_tool(repo_id, "find_usages", {"name": "save"}, answer.Sources())
+    assert all(f"user_{i} " in text for i in range(answer.MAX_USAGES + 3))
+
+
 def test_a_named_function_is_found_first(index_files):
     repo_id = index_files({f"f{i}.py": f"def thing_{i}():\n    pass\n" for i in range(12)})
     assert search.search(repo_id, "What does thing_7 do?")[0]["path"] == "f7.py"
@@ -166,3 +199,27 @@ def test_api_rejects_bad_input():
     assert client.post("/api/repos", json={"url": "file:///etc"}).status_code == 422
     assert client.post("/api/ask", json={"repo_id": 99999, "question": "Anything?"}).status_code == 404
     assert client.get("/").status_code == 200
+
+
+def test_a_job_interrupted_by_a_crash_runs_after_a_restart(origin):
+    url, commit = origin
+    commit(a="def f(): pass")
+    repo_id = indexer.enqueue(url)
+    db.query("UPDATE jobs SET status = 'running' WHERE repo_id = %s", (repo_id,))  # as a crash leaves it
+    stop = threading.Event()
+    worker = indexer.start_worker(stop)
+    for _ in range(100):
+        status = db.query("SELECT status FROM jobs WHERE repo_id = %s", (repo_id,))[0]["status"]
+        if status == "done":
+            break
+        time.sleep(0.1)
+    stop.set()
+    worker.join()
+    assert status == "done"
+
+
+def test_a_question_without_ollama_gets_a_clear_error(index_files, monkeypatch):
+    repo_id = index_files({"a.py": "def save(): pass"})
+    monkeypatch.setattr(llm, "client", httpx.Client(base_url="http://127.0.0.1:9"))  # nothing listens there
+    lines = TestClient(main.app).post("/api/ask", json={"repo_id": repo_id, "question": "What is saved?"}).text.splitlines()
+    assert json.loads(lines[-1])["type"] == "error" and "Cannot reach Ollama" in lines[-1]

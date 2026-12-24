@@ -174,7 +174,8 @@ function renderSources() {
 
 function markCited(text) {
   const cited = [...text.matchAll(/\[(\d+(?:, ?\d+)*)\]/g)].flatMap(m => m[1].split(',')).map(n => sources[n - 1]?.path).filter(Boolean)
-  if (cited.length) mark(new Map(cited.map(p => [p, { color: 'focus', strength: 1 }])), 'Blue files are cited in the answer.')
+  if (!cited.length) return say('status', 'This answer cites no code, so treat it as a guess.', true)
+  mark(new Map(cited.map(p => [p, { color: 'focus', strength: 1 }])), 'Blue files are cited in the answer.')
 }
 
 const STEPS = {
@@ -213,7 +214,7 @@ $('ask').onsubmit = async event => {
   loadStats()
 }
 
-$('ask').onchange = () => $('mode-help').textContent = $('ask').elements.mode.value === 'agent' ? 'Explores in several steps, slower' : 'One search, then an answer'
+$('ask').onchange = () => $('mode-help').textContent = $('ask').elements.mode.value === 'agent' ? 'Explores step by step' : 'One search, then an answer'
 
 async function loadStats() {
   const s = await getJson('/api/stats'), sec = ms => ms == null ? '–' : (ms / 1000).toFixed(1) + ' s'

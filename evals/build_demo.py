@@ -4,10 +4,11 @@ import json
 import shutil
 
 from app import db, graph
+from app.indexer import repo_dir
 from app.main import repo_impact
 from evals.run import COMMIT, HERE, URL, build
 
-NOTE = ("Recorded demo on Flask 3.1.0: real answers from a small local model to all 30 test questions, "
+NOTE = ("Recorded demo on Flask 3.1.0: real answers from a small local model to all 40 test questions, "
         "including the ones it got wrong. The map and impact are complete for src/.")
 
 db.start()
@@ -24,6 +25,7 @@ demo = {
 
 public = HERE.parent / "public"
 shutil.copytree(HERE.parent / "app" / "static", public, dirs_exist_ok=True)
+shutil.copy(repo_dir(repo_id) / "LICENSE.txt", public / "flask-license.txt")  # the demo shows Flask's code
 page = (public / "index.html").read_text("utf-8")
 marker = '<script src="map.js">'
 assert page.count(marker) == 1

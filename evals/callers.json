@@ -1,0 +1,12 @@
+[
+  {"q": "Which code calls preprocess_request?", "path": "src/flask/app.py", "line": "rv = self.preprocess_request()"},
+  {"q": "Which code calls make_default_options_response?", "path": "src/flask/app.py", "line": "return self.make_default_options_response()"},
+  {"q": "What uses find_best_app?", "path": "src/flask/cli.py", "line": "return find_best_app(module)"},
+  {"q": "Who calls _split_blueprint_path?", "path": "src/flask/wrappers.py", "line": "return _split_blueprint_path(name)"},
+  {"q": "Where is get_signing_serializer used?", "path": "src/flask/sessions.py", "line": "s = self.get_signing_serializer(app)\n        if s is None:"},
+  {"q": "What calls should_set_cookie?", "path": "src/flask/sessions.py", "line": "if not self.should_set_cookie(app, session):"},
+  {"q": "Which functions depend on _prepare_send_file_kwargs?", "path": "src/flask/helpers.py", "line": "return werkzeug.utils.send_from_directory("},
+  {"q": "What calls explain_template_loading_attempts?", "path": "src/flask/templating.py", "line": "explain_template_loading_attempts(self.app, template, attempts)"},
+  {"q": "Where is _find_error_handler called?", "path": "src/flask/app.py", "line": "handler = self._find_error_handler(server_error, request.blueprints)"},
+  {"q": "What would break if I changed prepare_import?", "path": "src/flask/cli.py", "line": "import_name = prepare_import("}
+]

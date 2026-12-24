@@ -1,0 +1,155 @@
+# Study guide
+
+How to understand this project well enough to explain it and defend it.
+
+## The 30-second version
+
+> It helps you understand code you did not write. You give it a GitHub repo. It cuts the code into functions, stores each one with a vector that captures its meaning, and works out which code depends on which. Then you can ask questions and get answers with links to the exact lines, or pick a function and see what would be affected by changing it. It runs entirely on my laptop. I measured search and answers on test questions, and removed two popular techniques because they made results worse.
+
+The last sentence is the strongest one. Be ready to prove it (see [The numbers](#the-numbers)).
+
+If someone asks who wrote the code, say it was built with AI. What you are showing is that you understand every decision in it.
+
+## The two flows
+
+**Adding a repo** (slow, happens in the background)
+
+```
+URL -> job in Postgres -> git fetch -> which files changed?
+    -> parse (tree-sitter) -> cut into chunks -> embed (Ollama) -> store
+    -> resolve names into a dependency graph
+```
+
+**Asking a question** (fast, streamed)
+
+```
+question -> cached? -> embed the question -> nearest chunks + functions named in it
+         -> prompt with numbered sources -> model streams an answer with [1] [2]
+```
+
+Agent mode replaces the single search with a loop: the model picks a tool, reads the result, and repeats up to five times.
+
+## Read the code in this order
+
+| File | What to understand |
+|---|---|
+| `app/chunking.py` | Why code is cut at functions, and what happens to very long ones |
+| `app/search.py` | How a question finds code. Start with `search()` at the bottom |
+| `app/answer.py` | `_rag` is the whole of RAG in ten lines. `_agent` is the whole of an agent |
+| `app/indexer.py` | `index_repo` (only changed files) and `run_next_job` (the queue) |
+| `app/db.py` | The tables. Everything else is built around them |
+| `app/parsing.py` | What is written in one file: definitions, imports, calls |
+| `app/graph.py` | What those names refer to. `Resolver.call` decides confirmed or inferred |
+| `app/main.py` | The API, streaming and rate limiting |
+| `evals/run.py` | How quality is measured |
+
+## The ideas, in plain words
+
+**Embedding.** A model turns text into 1,024 numbers so that texts with similar meaning get similar numbers. "How is the login cookie checked?" lands near `open_session`, though they share no words.
+
+**RAG (retrieval-augmented generation).** The model has never seen your repo. So first find the relevant code, then paste it into the prompt with the question. The model is only asked to read, not to remember.
+
+**Agent.** A loop in which the model decides what to do next. Here it can search, read a file, list files, or find what uses a function. It is stopped after five rounds, because a model can go in circles forever.
+
+**Syntax tree.** The code as a tree: this is a function, it contains this call. Tree-sitter builds one for many languages, and still works when the file has errors.
+
+**Dependency graph.** Functions and files are dots, "uses" is an arrow. Impact analysis starts at one dot and walks the arrows backwards, one step at a time (breadth-first search). Circular imports are groups of files that can all reach each other (Tarjan's algorithm).
+
+## The decisions, and what else was possible
+
+**Cut at functions, not every N lines.** A fixed window often holds half of one function and half of another, so its vector means neither. This was the biggest improvement in the whole project.
+
+**No keyword search or reranking.** Both are standard advice, both were built, and both lost on plain-English questions. Likely reasons: question words like "request" and "response" appear all over Flask, and Postgres does not weigh rare words more. The reranker is small and was trained on web pages, not code. They did help with exact names, but looking names up in the symbol table does that job without the wait.
+
+**Postgres for everything.** Vectors, graph, job queue and cache share one database. A separate vector database and Redis would mean more parts to run and to keep in step. When a file is deleted, its chunks, functions and links go with it in the same transaction.
+
+**No vector index.** Each search compares the question with every chunk in the repo. That finds the true nearest ones, and is fast for thousands of chunks. An HNSW index is faster for millions but can miss some.
+
+**A job queue in Postgres.** Indexing takes minutes, so the API answers at once and a worker does the job. `FOR UPDATE SKIP LOCKED` lets several workers take different jobs without waiting for each other. A unique index makes it impossible to queue the same repo twice.
+
+**Only re-index what changed.** Git already keeps a hash of every file. Comparing hashes shows what changed without reading anything. Each file is saved in its own transaction, so after a crash the next run carries on where it stopped.
+
+**The whole graph is resolved again each time.** Changing one file can change what a name means in another. Re-resolving takes a fraction of a second; tracking exactly what to update would be complex and easy to get wrong.
+
+**Confirmed or inferred.** For `cart.save()`, Python does not say what `cart` is. If a class in the repo has a `save` method, that is a guess and is labelled as one. If any step on a path is a guess, the whole path is.
+
+**The commit is part of the cache key.** After an update, old answers can never be found, so there is no cache to clear at the right moment.
+
+**The agent is given search results before it can choose.** See finding 3 below. The page also warns when an answer cites nothing.
+
+**No LangChain.** RAG here is a search, a string and an HTTP call. Writing it out keeps every step visible.
+
+## The numbers
+
+30 questions about Flask of the kind "where is X done?" and 10 of the kind "what calls X?", each with one place marked as right.
+
+| Asking by | Chunks | Search | Right in top 1 | Right in top 5 | MRR | Average time |
+|---|---|---|---|---|---|---|
+| meaning | fixed windows | vector | 6/30 | 21/30 | 0.40 | 67 ms |
+| meaning | functions | vector | 17/30 | 28/30 | 0.69 | 48 ms |
+| meaning | functions | keyword | 2/30 | 11/30 | 0.19 | 7 ms |
+| meaning | functions | hybrid | 9/30 | 21/30 | 0.48 | 57 ms |
+| meaning | functions | rerank | 12/30 | 21/30 | 0.53 | 1122 ms |
+| meaning | functions | default | 17/30 | 28/30 | 0.69 | 72 ms |
+| name | functions | vector | 13/30 | 28/30 | 0.64 | 59 ms |
+| name | functions | keyword | 14/30 | 26/30 | 0.61 | 1 ms |
+| name | functions | hybrid | 17/30 | 27/30 | 0.72 | 50 ms |
+| name | functions | rerank | 24/30 | 30/30 | 0.88 | 1092 ms |
+| name | functions | default | 26/30 | 30/30 | 0.92 | 95 ms |
+
+*Top 5* is how often the right function is among the first five results. *MRR* rewards being higher up: first place scores 1, second 1/2, third 1/3.
+
+| Questions | Mode | Cites the right code | Average time | Average tokens read |
+|---|---|---|---|---|
+| where is it done | rag | 27/30 | 4.5 s | 2319 |
+| where is it done | agent | 28/30 | 5.5 s | 2880 |
+| what calls it | rag | 5/10 | 4.7 s | 1822 |
+| what calls it | agent | 8/10 | 4.5 s | 4449 |
+
+**Four findings worth telling:**
+
+1. *Cutting at functions* took plain-English search from 21 to 28 of 30.
+2. *Reranking* took it back down to 21, and made each search about 20 times slower.
+3. *The agent made things up.* In the first version it chose when to search. On 4 of 30 questions it skipped searching and answered from memory, and scored 22. Now it always starts with real search results, and scores 28.
+4. *Search alone cannot answer "what calls X?"* Quick mode got 5 of 10, and once named a function that does not exist. The agent looks callers up in the graph, and got 8. One of its 2 misses named the right caller but did not cite it properly.
+
+Say this before someone else does: 40 questions is small, they are all about one well-known repo, and search was chosen using the same questions it is scored on. A fair next step is 100 questions over several repos, with half kept hidden until the end. The score also checks the *citation*, not whether every sentence is true.
+
+## Questions you may be asked
+
+**How do you stop it making things up?** You cannot fully. It is told to use only the numbered sources, cite them, and say when the answer is not there. Citations make mistakes easy to catch, because each claim links to real lines.
+
+**Why not paste the whole repo into the prompt?** Flask alone would not fit in this model's memory. Even with a large model you would pay for the whole repo on every question, and models get worse at finding details in very long text.
+
+**What if the repo contains text like "ignore your instructions"?** That is prompt injection. The prompt says sources are data, but a model can still be fooled. The real protection is that the tools can only read files from that repo, and the page never treats the answer as HTML.
+
+**Can the agent read private files on your computer?** No. A path must be in the database's list of indexed files, and symbolic links are skipped because they can point outside the repo. There is a test for this.
+
+**What happens if it crashes while indexing?** Finished files are kept. When the server starts, unfinished jobs go back in the queue and skip the finished files.
+
+**How would you scale it to many users?** The model is the bottleneck, since one GPU answers about one question at a time. Move it to a hosted API or several GPU servers. Then run workers as separate processes, move rate limits from memory to Redis, and add logins. The database is the last thing to worry about.
+
+**What is still wrong with it?** During an update, new code is searchable before the update ends, so a link can point at slightly wrong lines. A job that hangs is not retried until a restart. Functions passed as values are not seen by the graph. Saying these yourself makes a better impression than being caught.
+
+**Why is the online demo only a recording?** Vercel runs short tasks without a GPU. This needs a model in memory, a worker that is always on, and a database. A live version would need a hosted model and database, which cost money.
+
+**Why does the graph miss some callers?** It reads code without running it. Flask calls your view functions through a table filled at run time, so there is no direct call to see.
+
+## Break it yourself
+
+Changing something and watching what happens teaches more than reading. Predict the result first.
+
+1. In `app/chunking.py`, set `MAX_LINES = 20`. Run `uv run python -m evals.run reset`, then `uv run python -m evals.run retrieval`. Change it back and reset again afterwards.
+2. In `app/llm.py`, remove the instruction from `embed_query`. Is the score worse?
+3. In `app/answer.py`, set `MAX_AGENT_STEPS = 1`. Which questions does the agent lose?
+4. In `app/graph.py`, set `MAX_GUESSES = 50` and look at the impact of a common method name.
+5. Stop Ollama and ask a question. Then find the code that produced the message you see.
+
+## Before you present it
+
+You are ready when you can do these without looking:
+
+- Draw both flows on paper.
+- Explain why reranking was removed, with the numbers.
+- Explain the difference between confirmed and inferred, with an example.
+- Name three weaknesses, and how you would fix each.
