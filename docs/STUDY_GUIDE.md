@@ -79,7 +79,7 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 
 **The commit is part of the cache key.** After an update, old answers can never be found, so there is no cache to clear at the right moment.
 
-**The agent is given search results before it can choose.** See finding 3 below. The page also warns when an answer cites nothing.
+**The agent is given search results, and callers when the question asks for them, before it can choose.** See findings 3 and 4 below. The online model needed this most: it skipped the lookup even when told firmly not to. The page also warns when an answer cites nothing.
 
 **Files are kept in the database, not on the disk.** A free online server loses its disk whenever it sleeps. The code viewer, impact and the agent all need the files later, so their text is stored next to everything else. The disk is only a workbench while a project is being read.
 
@@ -113,17 +113,17 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 
 | Questions | Mode | Cites the right code | Average time | Average tokens read |
 |---|---|---|---|---|
-| where is it done | rag | 27/30 | 4.5 s | 2319 |
-| where is it done | agent | 28/30 | 5.5 s | 2880 |
-| what calls it | rag | 5/10 | 4.7 s | 1822 |
-| what calls it | agent | 8/10 | 4.5 s | 4449 |
+| where is it done | rag | 27/30 | 4.6 s | 2319 |
+| where is it done | agent | 28/30 | 5.0 s | 2880 |
+| what calls it | rag | 5/10 | 4.4 s | 1822 |
+| what calls it | agent | 10/10 | 4.1 s | 2564 |
 
 **Four findings worth telling:**
 
 1. *Cutting at functions* took plain-English search from 21 to 28 of 30.
 2. *Two popular upgrades each made it worse*, tested separately. Mixing in keyword search took it from 28 to 21. Reranking the vector results took it from 28 to 20, and made each search over 10 times slower. Doing both gave 21, so reranking did not repair the damage either.
 3. *The agent made things up.* In the first version it chose when to search. On 4 of 30 questions it skipped searching and answered from memory, and scored 22. Now it always starts with real search results, and scores 28.
-4. *Search alone cannot answer "what calls X?"* Quick mode got 5 of 10, and once named a function that does not exist. The agent looks callers up in the graph, and got 8. One of its 2 misses named the right caller but did not cite it properly.
+4. *Search alone cannot answer "what calls X?"* Quick mode got 5 of 10, and once named a function that does not exist. The agent looks callers up in the graph. When the model decided whether to look, it got 8. When the app always does it for such questions, it gets 10. The order mattered too: with the callers listed after the other sources, the answers were right but cited the wrong number or none, and the score fell to 6. This was tuned on the same 10 questions, so it needs new ones to be sure.
 
 Say this before someone else does: 40 questions is small, they are all about one well-known repo, and search was chosen using the same questions it is scored on. A fair next step is 100 questions over several repos, with half kept hidden until the end. The score also checks the *citation*, not whether every sentence is true.
 
@@ -143,7 +143,7 @@ Say this before someone else does: 40 questions is small, they are all about one
 
 **What is still wrong with it?** During an update, new code is searchable before the update ends, so a link can point at slightly wrong lines. A job that hangs is not retried until a restart. Functions passed as values are not seen by the graph. Saying these yourself makes a better impression than being caught.
 
-**Why is the Vercel demo only a recording?** Vercel runs short tasks. This needs a worker that keeps running and a database. The recording also opens at once and cannot run out of free allowance. The full app can run online on Render, Neon and Cloudflare; [DEPLOY.md](DEPLOY.md) shows how.
+**Why is the Vercel demo only a recording?** Vercel runs short tasks. This needs a worker that keeps running and a database. The recording also opens at once and cannot run out of free allowance. The full app can run online on Render, Neon and Cloudflare; it is [here](https://codebase-intelligence-ch5t.onrender.com), and [DEPLOY.md](DEPLOY.md) shows how it was set up.
 
 **Why Render, Neon and Cloudflare?** Render runs an ordinary long-lived program for free. Neon is ordinary Postgres with the vector extension. Cloudflare hosts the same embedding model used locally, and its free allowance fits this app. Groq was the first idea, but its free plan allows 100 requests a day and 8,000 tokens a minute, and one agent answer can need more than that.
 

@@ -427,6 +427,7 @@ if (window.DEMO) {
   $('adding').hidden = true
   $('note').hidden = false
   $('note').textContent = window.DEMO
+  $('note').append(' ', el('a', 'Open the full app', { href: 'https://codebase-intelligence-ch5t.onrender.com' }), ' (it may take a minute to wake up).')
   $('projects-title').textContent = 'Projects to explore'
 }
 

@@ -3,7 +3,7 @@
   "question": "How does the session cookie get verified when a request comes in?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4770,
+  "total_ms": 5425,
   "text": "When a request comes in, the session cookie is verified by the `SecureCookieSessionInterface` class (specifically its `open_session` method) in `src/flask/sessions.py`.\n\nThe process involves:\n1.  **Retrieving the Cookie**: The interface calls `request.cookies.get(self.get_cookie_name(app))` to fetch the session cookie value [1].\n2.  **Handling Missing Cookies**: If no cookie is found (`val` is falsy), it returns a new empty session object without verification [1].\n3.  **Decoding and Verification**: If a cookie exists, it attempts to decode it using `s.loads(val, max_age=max_age)`, where `s` is the signing serializer obtained via `get_signing_serializer(app)` [1].\n4.  **Error Handling**: If the decoding fails (e.g., due to an invalid signature or expiration), a `BadSignature` exception is raised. The code catches this exception and returns a new empty session object, effectively treating the request as having no valid session data [1].\n\nThe verification relies on the signed nature of the cookie data handled by the serializer; if the signature check fails during `s.loads`, the session is considered invalid or missing.",
   "sources": [
    {
@@ -57,7 +57,7 @@
   "question": "Which code decides whether to send the session cookie back on every response?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3050,
+  "total_ms": 3401,
   "text": "The code that decides whether to send the session cookie back on every response is the `should_set_cookie` method in the file `src/flask/sessions.py`.\n\nThis method, found at lines 247-261 [1], returns `True` if:\n1. The session has been modified (`session.modified`), or\n2. The session is permanent and the application config `SESSION_REFRESH_EACH_REQUEST` is set to `True`.\n\nAdditionally, the `SecureCookieSession` class in `src/flask/sessions.py` (lines 52-94) [4] tracks when data is changed by setting the `modified` attribute to `True`, which triggers the cookie send logic.",
   "sources": [
    {
@@ -111,7 +111,7 @@
   "question": "What key and algorithm settings are used to sign cookies?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3359,
+  "total_ms": 3679,
   "text": "Flask uses the `itsdangerous` module to sign cookies via a `URLSafeTimedSerializer`. The signing process relies on the application's `secret_key` (or fallback keys) as the cryptographic key.\n\nThe specific algorithm and settings are defined in the `SecureCookieSessionInterface` class:\n- **Key Derivation**: Uses `hmac` [4].\n- **Hash Function**: Uses `sha1` for the signature digest [4].\n- **Salt**: Applies a salt of `\"cookie-session\"` on top of the secret key [4].\n\nThese settings are instantiated in `get_signing_serializer`, which creates the serializer using these parameters [5].",
   "sources": [
    {
@@ -165,7 +165,7 @@
   "question": "What happens if I write to the session but no secret key is configured?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3632,
+  "total_ms": 4104,
   "text": "If you attempt to write to the session without a secret key configured, the operation will fail with a `RuntimeError`.\n\nThe specific error message states: \"The session is unavailable because no secret key was set. Set the secret_key on the application to something unique and secret.\" [1]\n\nThis behavior is enforced by the `NullSession` class (used when no secret key is available), which redirects all write operations like `__setitem__`, `clear`, `pop`, `update`, etc., to a `_fail` method that raises this exception. [1]\n\nIn contrast, reading from the session (e.g., using `.get()` or accessing an item directly) does not raise an error; it simply returns `None` or fails silently depending on the specific operation, allowing read-only access to an empty session state. [4]",
   "sources": [
    {
@@ -219,7 +219,7 @@
   "question": "Where is a request matched to its view function and the view called?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4830,
+  "total_ms": 5403,
   "text": "The request matching process begins in `src/flask/ctx.py` within the `match_request` method [2]. This method calls `self.url_adapter.match()` to find the appropriate URL rule. If a match is found, it updates `self.request.url_rule` and `self.request.view_args`. If an `HTTPException` occurs during matching, it is stored in `self.request.routing_exception` [2].\n\nOnce the request context is fully matched, control returns to `src/flask/app.py`. The `dispatch_request` method checks if a routing exception exists; if so, it raises it. Otherwise, it retrieves the matched rule and calls the corresponding view function from `self.view_functions`, passing any captured URL variables as keyword arguments [5].\n\nFor class-based views, the actual logic resides in `src/flask/views.py`. The `View.dispatch_request` method is defined here but raises `NotImplementedError` by default; subclasses must override this to define their specific behavior [1]. When a view function (whether created via `as_view` or registered directly) is called, it executes the overridden `dispatch_request` with the URL variables.",
   "sources": [
    {
@@ -273,7 +273,7 @@
   "question": "What is the entry point the web server calls for each request?",
   "mode": "rag",
   "right": false,
-  "total_ms": 3504,
+  "total_ms": 3796,
   "text": "The entry point the web server calls for each request is the `__call__` method of the Flask application object. This method acts as a WSGI application, accepting an `environ` dictionary and a `start_response` callable to generate HTTP responses [1].\n\nWhen invoked by the WSGI server (such as Waitress), this `__call__` method internally calls the `wsgi_app` property of the Flask instance. The `wsgi_app` then handles the request lifecycle, including creating contexts, routing the URL to a view function, and processing the response [3].",
   "sources": [
    {
@@ -327,7 +327,7 @@
   "question": "How does Flask turn a returned dict or tuple into a response object?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4739,
+  "total_ms": 5212,
   "text": "Flask converts a returned `dict` or `list` into a JSON response automatically when the view function returns these types directly. This behavior is handled by the `make_response` method in `src/flask/app.py`, which checks if the return value is a dictionary or list and serializes it using `jsonify` [2]. Alternatively, you can explicitly use the `jsonify` helper function to serialize data before returning it [6].\n\nFor tuples, Flask expects them to follow a specific format: `(body, status)`, `(body, status, headers)`, or `(body, headers)` [1]. The `make_response` method in `src/flask/app.py` unpacks these tuples to extract the body, status code, and headers, then constructs a response object accordingly [2]. If you need more control over the response (e.g., adding custom headers), you can wrap your return value with `flask.make_response` or use `flask.helpers.make_response` to create a response object manually before returning it [3].",
   "sources": [
    {
@@ -381,7 +381,7 @@
   "question": "Where are uncaught exceptions turned into a 500 error?",
   "mode": "rag",
   "right": true,
-  "total_ms": 5311,
+  "total_ms": 5756,
   "text": "Uncaught exceptions are turned into a 500 error in the `handle_exception` method of the Flask application class. This method is invoked when an exception occurs that does not have an associated error handler or was raised from one [1].\n\nIf the configuration setting `PROPAGATE_EXCEPTIONS` is false (which is the default for production), the original exception is logged, and an `InternalServerError` instance is created to represent the 500 error [1]. If a specific error handler for `InternalServerError` or code 500 exists, it is called; otherwise, the method returns this internal server error response [1].\n\nThis process occurs after `handle_user_exception` checks if the exception is an `HTTPException`. If it is not an HTTP exception (or if the HTTP exception handling logic does not return early), `_find_error_handler` looks for a handler. If no handler is found, the code proceeds to create and return the 500 error [1].\n\nThe documentation confirms that when there is no error handler registered for an exception, a \"500 Internal Server Error\" is returned by default [3].",
   "sources": [
    {
@@ -435,7 +435,7 @@
   "question": "Where do functions registered to run before each request get called?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4162,
+  "total_ms": 4594,
   "text": "Functions registered to run before each request are called by the `preprocess_request` method in the Flask application object. This method is defined in `src/flask/app.py` [3].\n\nInside `preprocess_request`, the code iterates through a list of names that includes `None` (representing the app level) and the names of active blueprints. For each name, it checks if there are registered functions in `self.before_request_funcs`. If found, it executes them via `ensure_sync` [3].\n\nThe registration itself happens in the `before_request` method within `src/flask/sansio/scaffold.py` [1], which appends the function to `self.before_request_funcs.setdefault(None, [])`. For blueprints, the `before_app_request` method in `src/flask/sansio/blueprints.py` [2] ensures the function is also added to the app's list.\n\nIf any of these functions return a non-`None` value, `preprocess_request` stops further processing and returns that value immediately [3].",
   "sources": [
    {
@@ -489,7 +489,7 @@
   "question": "How are async view functions run from sync code?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4195,
+  "total_ms": 4584,
   "text": "Async view functions are converted to synchronous functions using the `async_to_sync` method, which is called by `ensure_sync`. The `async_to_sync` function imports and uses `asgiref.sync.async_to_sync` to wrap the coroutine. If `asgiref` is not installed, it raises a `RuntimeError` instructing the user to install Flask with the 'async' extra [1].\n\nThe process involves:\n- **`flask.app.AsyncApp.async_to_sync`**: Wraps the async function using asgiref [1].\n- **`flask.app.AsyncApp.ensure_sync`**: Checks if a function is a coroutine and calls `async_to_sync` if so [4].\n- **`asgiref.sync.async_to_sync`**: The actual implementation that runs the coroutine in an event loop within a thread to make it callable from sync code [1].\n\nThis allows async views (like those defined with `async def`) to be used in Flask's WSGI environment, which is inherently synchronous.",
   "sources": [
    {
@@ -543,7 +543,7 @@
   "question": "How does the development server start and pick its host and port?",
   "mode": "rag",
   "right": true,
-  "total_ms": 6049,
+  "total_ms": 6432,
   "text": "The development server starts via the `flask run` CLI command or by calling the `app.run()` method directly in Python.\n\n**Host Selection:**\n*   **CLI:** The default host is `127.0.0.1`, but it can be changed using the `--host` option [2].\n*   **Python API:** The default host is also `127.0.0.1` (or the value from the `SERVER_NAME` config variable), and it can be overridden by passing a `host` argument to `app.run()` [4].\n\n**Port Selection:**\n*   **CLI:** The default port is `5000`, which can be changed using the `-p` or `--port` option [2].\n*   **Python API:** The default port is `5000` (or the value from the `SERVER_NAME` config variable), and it can be overridden by passing a `port` argument to `app.run()` [4].\n\nIf another program is already using port 5000, the server will fail to start with an \"Address already in use\" error, requiring you to either stop that process or specify a different port [1].",
   "sources": [
    {
@@ -597,7 +597,7 @@
   "question": "Which code logs the traceback for a failed request?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3724,
+  "total_ms": 3994,
   "text": "The code that logs the traceback for a failed request is the `log_exception` method in `src/flask/app.py`.\n\nThis method is called by `handle_exception` (lines 811-862) when an exception occurs and `PROPAGATE_EXCEPTIONS` is disabled. It uses `self.logger.error` to log the exception details, including the traceback via the `exc_info` parameter [1]. The `exc_info` variable is populated by calling `sys.exc_info()` within `handle_exception` before logging or re-raising the error [2].\n\nThe flow is:\n1.  An unhandled exception triggers `handle_exception`.\n2.  If exceptions should not be propagated, `handle_exception` calls `self.log_exception(exc_info)` [2].\n3.  `log_exception` then logs the message and traceback to the logger [1].",
   "sources": [
    {
@@ -651,7 +651,7 @@
   "question": "Where is the automatic answer to OPTIONS requests built?",
   "mode": "rag",
   "right": false,
-  "total_ms": 3067,
+  "total_ms": 3261,
   "text": "The automatic handling of `OPTIONS` requests is built into Flask's core request context and response logic, specifically within the `make_default_options_response` method.\n\nThis method is defined in **`src/flask/app.py`** (lines 953\u2013964). It retrieves the allowed HTTP methods from the current URL adapter and creates a default response object that includes these methods in its `allow` header.\n\nThe behavior of whether this automatic handling applies to a specific view function is controlled by the `provide_automatic_options` attribute. If set to `False`, the automatic options response is suppressed, resulting in a 405 status code unless explicitly allowed via the `methods` parameter or other configuration [2][3].",
   "sources": [
    {
@@ -705,7 +705,7 @@
   "question": "How does the command line tool find my app object inside a module?",
   "mode": "rag",
   "right": true,
-  "total_ms": 5452,
+  "total_ms": 5749,
   "text": "The command line tool uses the `locate_app` function in `src/flask/cli.py` to find the application. This function first imports the specified module and then checks if an `app_name` was provided:\n\n- If `app_name` is **None**, it calls `find_best_app(module)` [5].\n  - `find_best_app` searches for common attribute names like `\"app\"` or `\"application\"` [3].\n  - If not found, it looks for a single Flask instance in the module's dictionary.\n  - It also checks for factory functions named `\"create_app\"` or `\"make_app\"`, calling them if they exist and return a Flask instance [3].\n\n- If `app_name` is **provided**, it calls `find_app_by_string(module, app_name)` [5].\n  - `find_app_by_string` parses the string (e.g., `\"myapp\"` or `\"create_app(arg)\"`) using the AST module to determine if it's a variable name or a function call [1].\n  - It retrieves the attribute from the module and calls it if it's a function, passing any parsed arguments [1].\n\nIn summary, the tool either finds the best default app in the module or uses the provided string to locate a specific app instance or factory call.",
   "sources": [
    {
@@ -759,7 +759,7 @@
   "question": "Where are .env and .flaskenv files read?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3307,
+  "total_ms": 3361,
   "text": "The `.env` and `.flaskenv` files are read by the `load_dotenv` function located in `src/flask/cli.py`. This function is called automatically when the `flask` command runs if the `python-dotenv` package is installed.\n\nSpecifically, the code scans upwards from the directory where the `flask` command is invoked to locate these files [2]. The `.flaskenv` file takes precedence over `.env`, and both are loaded before any explicitly specified file via the `--env-file` option [1][4].",
   "sources": [
    {
@@ -813,7 +813,7 @@
   "question": "What prints the list of all registered URLs in the terminal?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3875,
+  "total_ms": 3984,
   "text": "The command that prints the list of all registered URLs to the terminal is `flask routes`. This functionality is implemented by the function `routes_command` located in `src/flask/cli.py` [1].\n\nWhen executed, this function iterates through the application's URL map using `current_app.url_map.iter_rules()` [1] and formats the output as a table containing columns for Endpoint, Methods, Host/Subdomain (if applicable), and Rule. The sorting behavior is controlled by the `-s` or `--sort` option, which accepts choices like `endpoint`, `methods`, `domain`, `rule`, or `match` [1].\n\nTests confirm that this command displays registered routes in a specific order based on these sort options and handles cases where no routes are registered or when host/subdomain matching is enabled [3].",
   "sources": [
    {
@@ -867,7 +867,7 @@
   "question": "How are command line plugins from other packages discovered?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3986,
+  "total_ms": 4158,
   "text": "Command line plugins from other packages are discovered by inspecting **entry points** registered in the package metadata.\n\nThe discovery process is handled by the `_load_plugin_commands` method in `src/flask/cli.py`. This method checks for entry points grouped under `\"flask.commands\"` using the `importlib.metadata` module (or its backport for older Python versions) [1]. It iterates through these entry points and loads each plugin command, adding them to Flask's internal command registry.\n\nThe actual loading of these plugins happens when a user invokes a CLI command. The `get_command` method in `src/flask/cli.py` ensures that plugin commands are loaded before attempting to look up the specific command [2]. Similarly, the `list_commands` method also triggers this loading process to ensure all available commands (including plugins) are listed [3].",
   "sources": [
    {
@@ -921,7 +921,7 @@
   "question": "How can settings be loaded from environment variables that share a prefix?",
   "mode": "rag",
   "right": true,
-  "total_ms": 5183,
+  "total_ms": 5331,
   "text": "Settings are loaded from environment variables sharing a prefix using the `from_prefixed_env` method of the `Config` class. This method accepts a `prefix` argument (defaulting to `\"FLASK_\"`) and iterates through environment keys starting with that prefix [1].\n\nThe method processes values by attempting to parse them as JSON, allowing for nested dictionaries via double underscores (`__`) in the key names [1]. If parsing fails, the value remains a string. Intermediate keys are automatically initialized as empty dictionaries if they do not exist yet [1].\n\nExample usage involves calling `app.config.from_prefixed_env(\"FLASK_\")` to load variables like `FLASK_SECRET_KEY` into `app.config[\"SECRET_KEY\"]` [4]. Nested structures can be set using `FLASK_MYAPI__credentials__username`, which maps to `app.config[\"MYAPI\"][\"credentials\"][\"username\"]` [4].\n\nKey files and functions involved:\n- `src/flask/config.py`: Contains the `from_prefixed_env` method.\n- `tests/test_config.py`: Includes test cases demonstrating prefix loading and nested dictionary behavior.",
   "sources": [
    {
@@ -975,7 +975,7 @@
   "question": "How do I load settings from a TOML or JSON file?",
   "mode": "rag",
   "right": true,
-  "total_ms": 5373,
+  "total_ms": 5348,
   "text": "To load settings from a **TOML** or **JSON** file, you use the `app.config.from_file()` method and pass a specific loader function for each format.\n\n*   **For JSON files**: Import the `json` module and pass `json.load` as the `load` argument. You can open the file in text mode (`text=True`) or binary mode (default).\n    ```python\n    import json\n    app.config.from_file(\"config.json\", load=json.load)\n    ```\n\n*   **For TOML files**: Import the `tomllib` module and pass `tomllib.load` as the `load` argument. You must set `text=False` because TOML is typically read in binary mode to handle encoding correctly.\n    ```python\n    import tomllib\n    app.config.from_file(\"config.toml\", load=tomllib.load, text=False)\n    ```\n\nThe `from_file` method internally handles opening the file and passing the data to the specified loader function [1]. The standard `flask.json.load` function can also be used directly if you prefer not to import specific JSON libraries, as it delegates to the appropriate backend [4].",
   "sources": [
    {
@@ -1029,7 +1029,7 @@
   "question": "What does Config.from_object do with lowercase attributes?",
   "mode": "rag",
   "right": true,
-  "total_ms": 2187,
+  "total_ms": 2192,
   "text": "`Config.from_object` ignores lowercase attributes. It iterates through the attributes of the provided object (module or class) and only assigns those where the attribute name is uppercase [1]. Specifically, it checks `if key.isupper()` before setting a value in the config dictionary [1]. Consequently, any configuration keys defined in lowercase within the target object will not be loaded into the application's configuration.",
   "sources": [
    {
@@ -1083,7 +1083,7 @@
   "question": "How are one-time messages for the next page stored?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3326,
+  "total_ms": 3250,
   "text": "One-time messages for the next page are stored in the session under the key `_flashes` as a list of tuples containing `(category, message)`. When a message is added via `flash()`, it appends to this list and updates the session dictionary explicitly [2]. The messages are retrieved on the subsequent request using `get_flashed_messages()`, which pulls them from `request_ctx.flashes` or pops them from the session if they aren't already cached in the request context [1].\n\nThe system is designed so that once a message is fetched, it is removed from the session to ensure it only appears on the next request [4].",
   "sources": [
    {
@@ -1137,7 +1137,7 @@
   "question": "How do I keep the request available while streaming a response?",
   "mode": "rag",
   "right": true,
-  "total_ms": 5975,
+  "total_ms": 5896,
   "text": "To keep the request available while streaming a response, you must use the `stream_with_context` helper. This is necessary because the request context disappears once the view function returns, which happens before the generator starts yielding data [3].\n\nYou can apply it in two ways:\n1.  **As a decorator** on your generator function inside the view:\n    ```python\n    from flask import stream_with_context, request\n\n    @app.route('/stream')\n    def streamed_response():\n        @stream_with_context\n        def generate():\n            yield '<p>Hello '\n            yield request.args['name']  # Accessing request here is safe\n            yield '!</p>'\n        return generate()\n    ```\n2.  **As a function call** wrapping your generator:\n    ```python\n    from flask import stream_with_context, request\n\n    @app.route('/stream')\n    def streamed_response():\n        def generate():\n            yield '<p>Hello '\n            yield request.args['name']\n            yield '!</p>'\n        return stream_with_context(generate())\n    ```\n\nThe `stream_with_context` wrapper ensures the context is pushed before the generator runs and popped only after it finishes [3]. It also handles cleanup by calling `close()` on the underlying iterator if available [2][3].",
   "sources": [
    {
@@ -1191,7 +1191,7 @@
   "question": "What protects file downloads from a directory against path traversal?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4628,
+  "total_ms": 4347,
   "text": "The function that protects file downloads from directory path traversal is `send_from_directory`. It uses Werkzeug's internal `safe_join` to ensure the requested path remains within the specified directory [2].\n\nThis function should be used instead of `send_file` when serving files, as passing a user-provided path directly to `send_file` can lead to security vulnerabilities where users craft paths to access files outside the intended directory [4].\n\nThe relevant code involves:\n- **Function**: `werkzeug.utils.send_from_directory` (called by Flask's `helpers.py::send_from_directory`)\n- **Files**: `src/flask/helpers.py` and `docs/patterns/fileuploads.rst`",
   "sources": [
    {
@@ -1245,7 +1245,7 @@
   "question": "What happens when a request context is pushed?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4673,
+  "total_ms": 4710,
   "text": "When a request context is pushed, the following occurs:\n\n1.  **Application Context Check**: The code checks if an application context (`app_ctx`) exists for the current application. If it does not exist or belongs to a different application, a new application context is created and pushed [1].\n2.  **Token Storage**: A token pair (containing the request token and the application context) is appended to the internal list of context tokens (`_cv_tokens`) [1].\n3.  **Session Initialization**: If no session exists yet, a new session is opened using the `session_interface` provided by the application, utilizing the newly available request object [1].\n4.  **URL Matching**: If a URL adapter is configured, the request URL is matched to ensure sessions are available in custom URL converters [1].\n\nSimultaneously, pushing the request context automatically pushes an application context if one isn't already active [2].",
   "sources": [
    {
@@ -1299,7 +1299,7 @@
   "question": "How can a background thread or greenlet use the current request?",
   "mode": "rag",
   "right": true,
-  "total_ms": 5833,
+  "total_ms": 5733,
   "text": "To allow a background thread or greenlet to access the current request, you must explicitly copy the request context before spawning the worker. The `copy_current_request_context` decorator handles this automatically by creating a copy of the context and pushing it when the decorated function is called [1]. Alternatively, you can manually create a copy using `request_ctx.copy()` and manage its lifecycle with a `with` block [2][4].\n\nThe copied context contains the request object, session, and application data. However, because the actual request object is shared by reference, moving this context to a different thread requires locking access to the request object to prevent race conditions [4]. Contexts are unique to each worker (thread or greenlet), so they cannot be passed directly between threads without copying [3].\n\n**Key components involved:**\n*   **`copy_current_request_context`**: A decorator that copies and pushes the context for a function.\n*   **`RequestContext.copy()`**: A method to manually create a copy of the context.\n*   **`flask.request` / `flask.session`**: Proxies accessed within the copied context.\n*   **`greenlet`**: The Python concurrency primitive used to spawn background tasks.",
   "sources": [
    {
@@ -1353,7 +1353,7 @@
   "question": "In what order are template folders of the app and blueprints searched?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4929,
+  "total_ms": 4640,
   "text": "The template search order prioritizes the application's template folder first, followed by blueprint template folders with lower priority [1]. Specifically, the application's `jinja_loader` is checked before iterating through the blueprints' loaders in the `DispatchingJinjaLoader` class [3]. This ensures that templates defined directly in the application take precedence over those provided by blueprints [1].\n\nThe implementation details are as follows:\n*   **Application Folder**: Checked first via `self.app.jinja_loader` [3].\n*   **Blueprint Folders**: Checked subsequently by iterating through all registered blueprints using `self.app.iter_blueprints()` and checking their respective `jinja_loader`s [3].\n\nThis ordering allows the application to easily override templates provided by blueprints, as long as the blueprint uses a relative path structure (e.g., `admin/index.html` instead of just `index.html`) to avoid conflicts [1].",
   "sources": [
    {
@@ -1407,7 +1407,7 @@
   "question": "How does a class with get and post methods become a view?",
   "mode": "rag",
   "right": true,
-  "total_ms": 7376,
+  "total_ms": 6189,
   "text": "To make a class with `get` and `post` methods into a view, you subclass `flask.views.MethodView` instead of the base `View` class. The `MethodView` class automatically detects these HTTP method handlers (like `get`, `post`) and registers them based on the request's HTTP method [3].\n\nWhen you register this class using `app.add_url_rule()` with `view_func=MyClass.as_view(\"name\")`, the `as_view` method creates a view function that instantiates your class and calls its `dispatch_request` method [2]. Inside `dispatch_request`, `MethodView` uses `getattr` to find the corresponding method on the instance based on the request's HTTP method (e.g., converting \"POST\" to \"post\") [4].\n\nKey components involved:\n- **Class**: Subclass of `flask.views.MethodView` defining `get` and `post` methods.\n- **Method**: `dispatch_request(self, **kwargs)` which routes the request to the appropriate HTTP method handler.\n- **Registration**: `app.add_url_rule(..., view_func=MyClass.as_view(\"name\"))`.\n- **Helper**: `flask.views.MethodView` which handles the logic of mapping HTTP methods to class methods [4].",
   "sources": [
    {
@@ -1461,7 +1461,7 @@
   "question": "Why does adding a route after the first request raise an error?",
   "mode": "rag",
   "right": false,
-  "total_ms": 5016,
+  "total_ms": 4833,
   "text": "Adding a route after the first request raises an `AssertionError` because Flask enters a specific debug mode state that prevents further configuration changes.\n\nThe test case `[1]` shows that when `app.debug` is set to `True`, calling `app.add_url_rule()` after an initial request triggers this error. The exception message explicitly states: `\"setup method 'add_url_rule'\"`.\n\nThis behavior is implemented in the `raise_routing_exception` method within `src/flask/app.py` [3]. Although the code snippet provided focuses on handling `RequestRedirect` exceptions, the logic checks `self.debug`. In debug mode, Flask enforces a \"single-shot\" configuration rule to ensure consistency and prevent runtime errors caused by modifying the application structure after it has started processing requests.\n\nThe specific error message mentioned in your question (\"setup method 'add_url_rule'\") is generated by the `FormDataRoutingRedirect` exception class found in `src/flask/debughelpers.py` [5]. This class inherits from `AssertionError` and includes a message explaining that routing redirects can cause browsers to drop form data, which is why such changes are blocked in debug mode.",
   "sources": [
    {
@@ -1515,7 +1515,7 @@
   "question": "How does Flask choose the most specific error handler for an exception?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4617,
+  "total_ms": 4528,
   "text": "Flask determines the most specific error handler by first checking for a handler matching the exception's **HTTP status code**, and if none is found, it searches the exception's **class hierarchy (MRO)**.\n\nThe process follows this order:\n1.  **Code Priority**: It looks for a handler registered specifically for the exception's code (e.g., `404`) [1].\n2.  **Class Hierarchy (MRO)**: If no code-specific handler exists, it iterates through the exception class's Method Resolution Order (`__mro__`), starting from the most specific subclass down to the base class [1].\n3.  **Blueprint vs. App**: Handlers registered on a blueprint take precedence over global application handlers if the blueprint is handling the request [2].\n\nThis logic is implemented in `_find_error_handler`, which checks `self.error_handler_spec` for both code and exception classes [1].",
   "sources": [
    {
@@ -1569,7 +1569,7 @@
   "question": "How are dates, UUIDs and dataclasses converted to JSON?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3456,
+  "total_ms": 3413,
   "text": "Dates (`datetime.datetime` and `datetime.date`) are converted using the `http_date` function from `werkzeug.http`, which returns an RFC 822 formatted string. This is handled in the `_default` function within `src/flask/json/provider.py`.\n\nUUIDs (`uuid.UUID`) are converted directly to their string representation using `str(o)`.\n\nDataclasses are converted by passing them to `dataclasses.asdict()`, which transforms the dataclass instance into a standard dictionary.\n\nThese conversions are applied via the `default` callable in the `DefaultJSONProvider` class, which is used as the `default` argument for Python's built-in `json.dumps()` function when serializing objects that lack native JSON support [1][2].",
   "sources": [
    {
@@ -1623,8 +1623,8 @@
   "question": "How does the session cookie get verified when a request comes in?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5487,
-  "text": "When a request comes in, the session cookie is verified by the `open_session` method in `SecureCookieSessionInterface` [1]. Here's how it works:\n\n1. The method gets the signing serializer from the app configuration using `get_signing_serializer(app)` [1]\n2. It retrieves the cookie value from the request using `request.cookies.get(self.get_cookie_name(app))` [1]\n3. If no cookie is found, it returns an empty session object\n4. If a cookie exists, it attempts to deserialize and verify the signature by calling `s.loads(val, max_age=max_age)` [1]\n5. If the signature verification fails (raises `BadSignature`), it returns an empty session object\n\nThe key verification step is in line 342-343 of source [1], where `s.loads()` is called - this method internally verifies the cryptographic signature of the cookie data. If the signature doesn't match or the data has been tampered with, a `BadSignature` exception is raised and caught, resulting in an empty session being returned.",
+  "total_ms": 4577,
+  "text": "When a request comes in, the session cookie is verified by the `open_session` method in `SecureCookieSessionInterface` [1]. Here's how it works:\n\n1. The method first gets the signing serializer from the app configuration using `get_signing_serializer(app)` [1].\n2. It retrieves the session cookie value from the request using `request.cookies.get(self.get_cookie_name(app))` [1].\n3. If no cookie is found, it returns an empty session object.\n4. If a cookie exists, it attempts to deserialize and verify the signature by calling `s.loads(val, max_age=max_age)` [1].\n5. If the deserialization fails (e.g., due to an invalid or tampered signature), a `BadSignature` exception is caught, and an empty session object is returned instead.\n\nThe verification relies on Flask's signing mechanism, which uses a secret key configured in the app to ensure the cookie hasn't been modified.",
   "sources": [
    {
     "path": "src/flask/sessions.py",
@@ -1671,14 +1671,14 @@
   ],
   "steps": [],
   "in": 2497,
-  "out": 227
+  "out": 201
  },
  {
   "question": "Which code decides whether to send the session cookie back on every response?",
   "mode": "agent",
   "right": true,
-  "total_ms": 3472,
-  "text": "The code that decides whether to send the session cookie back on every response is the `should_set_cookie` method in `src/flask/sessions.py` [1].\n\nThis method returns `True` if:\n- The session has been modified (`session.modified`), OR\n- The session is permanent AND the `SESSION_REFRESH_EACH_REQUEST` config is true.\n\nThe key line is:\n```python\nreturn session.modified or (\n    session.permanent and app.config[\"SESSION_REFRESH_EACH_REQUEST\"]\n)\n```\n\nThis check determines whether a `Set-Cookie` header should be set for the response.",
+  "total_ms": 3414,
+  "text": "The code that decides whether to send the session cookie back on every response is the `should_set_cookie` method in `src/flask/sessions.py` [1].\n\nThis method returns `True` if:\n- The session has been modified (`session.modified`), OR\n- The session is permanent AND the `SESSION_REFRESH_EACH_REQUEST` config is true.\n\nThe key line is:\n```python\nreturn session.modified or (\n    session.permanent and app.config[\"SESSION_REFRESH_EACH_REQUEST\"]\n)\n```\n\nThis check determines whether a `Set-Cookie` header should be set for the response, which controls whether the cookie is sent back to the client.",
   "sources": [
    {
     "path": "src/flask/sessions.py",
@@ -1725,14 +1725,14 @@
   ],
   "steps": [],
   "in": 2231,
-  "out": 130
+  "out": 142
  },
  {
   "question": "What key and algorithm settings are used to sign cookies?",
   "mode": "agent",
   "right": true,
-  "total_ms": 6213,
-  "text": "Based on the sources provided, here are the key and algorithm settings used to sign cookies in Flask:\n\n**Key Settings:**\n- The signing uses `app.secret_key` as the primary key [5]\n- If `SECRET_KEY_FALLBACKS` is configured, those keys are also used [5]\n- A salt of `\"cookie-session\"` is applied on top of the secret key for signing [4]\n\n**Algorithm Settings:**\n- **Hash function**: SHA1 (`sha1`) [4]\n- **Key derivation**: HMAC (hmac) [4]\n- The serializer uses `URLSafeTimedSerializer` from itsdangerous with these settings [5]\n\nThe complete signing configuration is created in `get_signing_serializer()` which combines the secret key(s) with the salt and applies SHA1 via HMAC for cryptographic signature of cookie values [4][5].",
+  "total_ms": 4601,
+  "text": "Based on the sources provided, here are the key and algorithm settings used to sign cookies in Flask:\n\n**Key Settings:**\n- The signing uses `app.secret_key` as the primary key [5]\n- If `SECRET_KEY_FALLBACKS` is configured, those keys are also used [5]\n- A salt of `\"cookie-session\"` is applied on top of the secret key for signing [4]\n\n**Algorithm Settings:**\n- **Hash function**: SHA1 (`sha1`) [4]\n- **Key derivation**: HMAC (hmac) [4]\n- The serializer uses `URLSafeTimedSerializer` from itsdangerous with these settings [5]\n\nThe complete signing configuration is created in `get_signing_serializer()` which combines the secret key(s) with the salt and applies SHA1 via HMAC for cryptographic signature validation [4][5].",
   "sources": [
    {
     "path": "docs/web-security.rst",
@@ -1779,14 +1779,14 @@
   ],
   "steps": [],
   "in": 3232,
-  "out": 183
+  "out": 181
  },
  {
   "question": "What happens if I write to the session but no secret key is configured?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4147,
-  "text": "If you write to the session without a secret key configured, a `RuntimeError` will be raised with the message: \"The session is unavailable because no secret key was set. Set the secret_key on the application to something unique and secret.\" [1]\n\nThis happens because when `app.secret_key` is `None`, Flask uses a `NullSession` object instead of `SecureCookieSession`. The `NullSession` class has all its dictionary methods (like `__setitem__`, `pop`, etc.) bound to a `_fail` method that raises this error. [1]\n\nHowever, you can still read from the session (it will appear empty), but any attempt to write or modify it will fail with the RuntimeError. [4]",
+  "total_ms": 3739,
+  "text": "If you write to the session without a secret key configured, a `RuntimeError` will be raised with the message:\n\n\"The session is unavailable because no secret key was set. Set the secret_key on the application to something unique and secret.\" [1]\n\nThis happens because when `app.secret_key` is `None`, the session falls back to using `NullSession` instead of `SecureCookieSession`. The `NullSession` class has all its dictionary methods (like `__setitem__`, `pop`, etc.) bound to a `_fail` method that raises this error.\n\nThis behavior is tested in [4] where setting `app.secret_key = None` causes session writes to fail with the expected exception.",
   "sources": [
    {
     "path": "src/flask/sessions.py",
@@ -1833,14 +1833,14 @@
   ],
   "steps": [],
   "in": 2638,
-  "out": 154
+  "out": 148
  },
  {
   "question": "Where is a request matched to its view function and the view called?",
   "mode": "agent",
   "right": true,
-  "total_ms": 6239,
-  "text": "A request is matched to its view function and called through this flow:\n\n1. **URL matching** happens in `src/flask/ctx.py` [2] via the `match_request()` method, which calls `self.url_adapter.match()` to match the incoming request URL to a URL rule. If there's a mismatch, it raises an `HTTPException`.\n\n2. **View function dispatching** occurs in `src/flask/app.py` [5] via the `dispatch_request()` method of the `Flask` app object. After checking for routing exceptions, it retrieves the matched view function from `self.view_functions[rule.endpoint]` and calls it with any URL variables as keyword arguments:\n   ```python\n   return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)\n   ```\n\n3. **View class-based views** work by calling their `dispatch_request()` method (defined in subclasses of `src/flask/views.py` [4]), which is then invoked by the app's dispatch mechanism.\n\nThe key components are:\n- `ctx.py::match_request()` - matches URL to rule\n- `app.py::dispatch_request()` - calls the view function\n- `views.py::View.dispatch_request()` - overridden in subclasses for class-based views",
+  "total_ms": 5897,
+  "text": "A request is matched to its view function and called through this flow:\n\n1. **URL matching** happens in `src/flask/ctx.py`'s `match_request()` method [2], which calls `self.url_adapter.match()` to match the incoming request URL against registered URL rules. If a match fails, it raises an `HTTPException`.\n\n2. **View function dispatching** occurs in `src/flask/app.py`'s `dispatch_request()` method [5]. After checking for routing exceptions and handling automatic OPTIONS responses, it retrieves the matched view function from `self.view_functions[rule.endpoint]` and calls it with any URL variables as keyword arguments:\n   ```python\n   return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)\n   ```\n\n3. **View class-based views** work through `src/flask/views.py`'s `View.dispatch_request()` method [1], which is overridden by subclasses to contain the actual view logic. The view function created via `View.as_view()` wraps this dispatch method and passes URL variables as arguments.\n\nThe complete flow: request \u2192 URL adapter matching (ctx.py) \u2192 app's dispatch_request (app.py) \u2192 view function or class-based view.dispatch_request (views.py).",
   "sources": [
    {
     "path": "src/flask/views.py",
@@ -1887,14 +1887,14 @@
   ],
   "steps": [],
   "in": 3005,
-  "out": 265
+  "out": 261
  },
  {
   "question": "What is the entry point the web server calls for each request?",
   "mode": "agent",
   "right": false,
-  "total_ms": 4941,
-  "text": "The entry point the web server calls for each request is the Flask application object itself, which implements the WSGI interface. Specifically:\n\n- The WSGI server calls the Flask application object as a callable [1].\n- This callable (`__call__` method) in turn calls `self.wsgi_app(environ, start_response)` [1].\n- The `wsgi_app` method is the actual entry point that handles the request by creating a RequestContext and routing to the appropriate view function [3].\n\nSo the call chain is: **WSGI server \u2192 Flask application object (`__call__`) \u2192 `wsgi_app`**",
+  "total_ms": 5892,
+  "text": "The entry point the web server calls for each request is the **Flask application object** itself, which is a callable that implements the WSGI interface.\n\nSpecifically:\n- The WSGI server calls the Flask application object (an instance of `flask.Flask`) [1][3]\n- This call invokes the `__call__` method on the Flask object [1]\n- The `__call__` method then calls `self.wsgi_app(environ, start_response)` [1]\n\nThe `wsgi_app` method is the actual entry point that handles the request by:\n1. Creating a RequestContext to convert WSI environ into a Request object [3]\n2. Pushing an AppContext and RequestContext to make `current_app`, `request`, and `session` available [3]\n3. Matching the URL against registered routes [3]\n4. Calling the appropriate view function or error handler [3]\n\nSo the flow is: **WSGI server \u2192 Flask application object (`__call__`) \u2192 `wsgi_app` method**",
   "sources": [
    {
     "path": "src/flask/app.py",
@@ -1941,14 +1941,14 @@
   ],
   "steps": [],
   "in": 4211,
-  "out": 133
+  "out": 226
  },
  {
   "question": "How does Flask turn a returned dict or tuple into a response object?",
   "mode": "agent",
   "right": true,
-  "total_ms": 6434,
-  "text": "Flask converts returned dicts and tuples into response objects through the following mechanisms:\n\n**For dicts:**\nWhen a view function returns a `dict`, Flask automatically converts it to JSON using the `jsonify` function. This happens in `make_response()` [2] which recognizes dict as an allowed return type, and then calls `current_app.json.response()` [6], which serializes the dict to JSON and creates a Response object with `application/json` mimetype [5].\n\n**For tuples:**\nWhen a view returns a tuple, Flask unpacks it based on its length in `make_response()` [2]:\n- A 3-tuple `(body, status, headers)` is unpacked directly\n- A 2-tuple is interpreted as either `(body, status)` or `(body, headers)` depending on whether the second element is a header-like object (dict, list, tuple) or an integer status code\n\nThe `make_response()` function handles this unpacking logic and then creates the appropriate Response object from the body value.\n\n**For manual response creation:**\nYou can also use `flask.make_response()` [3] to explicitly create a response object before returning it, which is useful when you need to modify headers or status code after creating the response.",
+  "total_ms": 5683,
+  "text": "Flask converts returned dicts and tuples into response objects through the following mechanisms:\n\n**For dicts:**\nWhen you return a `dict` from a view function, Flask automatically converts it to JSON using the `jsonify` function. This happens in `make_response()` [2] which recognizes dict as an allowed type and calls `jsonify` to serialize it before returning a Response object [5][6].\n\n**For tuples:**\nWhen you return a tuple from a view, Flask unpacks it based on its length:\n- A 3-tuple `(body, status, headers)` creates a response with the body, sets the status code, and adds headers\n- A 2-tuple is interpreted as either `(body, status)` or `(body, headers)` depending on whether the second element is a status code or headers [2]\n\nThe `make_response()` function in `flask/app.py` handles this conversion by checking if the return value is a tuple and unpacking it appropriately [2]. You can also use `make_response()` explicitly to create response objects with custom headers, as shown in the documentation [3].",
   "sources": [
    {
     "path": "docs/quickstart.rst",
@@ -1995,14 +1995,14 @@
   ],
   "steps": [],
   "in": 3446,
-  "out": 261
+  "out": 233
  },
  {
   "question": "Where are uncaught exceptions turned into a 500 error?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5077,
-  "text": "Uncaught exceptions are turned into a 500 error in the `handle_exception` method of Flask's app, as shown in source [1]. \n\nSpecifically:\n- When an exception is raised and no error handler is registered for it (or its class hierarchy), Flask calls `handle_exception` [1].\n- If `PROPAGATE_EXCEPTIONS` is `False` (the default in production mode), the method logs the exception and returns a new `InternalServerError` object with the original exception stored as `e.original_exception` [1].\n- This `InternalServerError` is then returned as the response, resulting in a 500 error page.\n\nThe documentation confirms this behavior: when there's no error handler registered for an exception, Flask returns a \"500 Internal Server Error\" by default [2][3].",
+  "total_ms": 5201,
+  "text": "Uncaught exceptions are turned into a 500 Internal Server Error in the `handle_exception` method of Flask's app, as shown in source [1]. \n\nSpecifically:\n- When an exception is raised and there is no registered error handler for it (or its class hierarchy), `handle_exception` creates an `InternalServerError` instance with the original exception stored as `e.original_exception` [1].\n- If no custom error handler exists, this `InternalServerError` is returned directly as a 500 response.\n- If a handler for `InternalServerError` or code \"500\" is registered, that handler is invoked instead [1][4].\n\nThe flow is:\n1. Exception occurs during request handling\n2. `handle_exception` is called (source [1])\n3. If no handler matches the exception class hierarchy, an `InternalServerError` is created and returned as a 500 response",
   "sources": [
    {
     "path": "src/flask/app.py",
@@ -2049,14 +2049,14 @@
   ],
   "steps": [],
   "in": 3955,
-  "out": 173
+  "out": 191
  },
  {
   "question": "Where do functions registered to run before each request get called?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4937,
-  "text": "Functions registered to run before each request (via `before_request` or `before_app_request`) are called in the `preprocess_request()` method of the Flask application class.\n\nSpecifically, this is defined in:\n- **`src/flask/app.py`** [3]: The `preprocess_request()` method iterates through registered `before_request_funcs` and calls each function. If any function returns a non-None value, that value is returned immediately, stopping further request handling.\n\nThe registration happens via:\n- **`src/flask/sansio/scaffold.py`** [1]: The `before_request()` method on app/blueprint objects.\n- **`src/flask/sansio/blueprints.py`** [2]: The `before_app_request()` method on blueprint objects (equivalent to `before_request` for the entire app).\n\nThe execution order is controlled by iterating through `(None, *reversed(request.blueprints))`, ensuring global handlers run first, followed by blueprint-specific handlers in reverse order.",
+  "total_ms": 4566,
+  "text": "Functions registered to run before each request (via `before_request` or `before_app_request`) are called in the `preprocess_request()` method of the Flask application class.\n\nSpecifically, this is defined in:\n- **`src/flask/app.py`** [3]: The `preprocess_request()` method iterates through registered `before_request_funcs` and calls each function. If any function returns a non-None value, that value is returned immediately, stopping further request handling.\n\nThe registration happens via:\n- **`src/flask/sansio/scaffold.py`** [1]: The `before_request()` method on app/blueprint objects.\n- **`src/flask/sansio/blueprints.py`** [2]: The `before_app_request()` method for blueprints that should run before every request, not just those handled by the blueprint.\n\nThese functions are stored in `self.before_request_funcs` (for app) or `s.app.before_request_funcs` (for blueprints via `record_once`).",
   "sources": [
    {
     "path": "src/flask/sansio/scaffold.py",
@@ -2109,8 +2109,8 @@
   "question": "How are async view functions run from sync code?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5038,
-  "text": "Async view functions are converted to synchronous functions using the `async_to_sync` method, which is called by `ensure_sync`. Here's how it works:\n\n1. When Flask encounters an async function in a view, it checks if the function is a coroutine using `iscoroutinefunction(func)` [4].\n2. If it is async, Flask calls `self.async_to_sync(func)` to wrap the coroutine function [4].\n3. The `async_to_sync` method imports and uses the `asgiref.sync.async_to_sync` function to convert the async function into a synchronous one [1].\n4. This wrapped sync function can then be called from regular (sync) code without issues.\n\nThe conversion happens at runtime when Flask processes the view, allowing async views to work within Flask's WSGI environment.",
+  "total_ms": 3785,
+  "text": "Async view functions are run from sync code through a two-step process in Flask:\n\n1. **`ensure_sync()`** [4] checks if a function is a coroutine using `iscoroutinefunction()`. If it is, it calls `async_to_sync()`.\n\n2. **`async_to_sync()`** [1] wraps the async function using `asgiref.sync.async_to_sync`, which creates a synchronous wrapper that runs the coroutine in an event loop within a thread.\n\nThe key mechanism is that Flask starts an event loop in a thread to execute the async view, then waits for it to complete before returning control back to the WSGI worker. This allows async code (like `await` statements) to run while still maintaining Flask's synchronous WSGI interface [3].",
   "sources": [
    {
     "path": "src/flask/app.py",
@@ -2157,14 +2157,14 @@
   ],
   "steps": [],
   "in": 2149,
-  "out": 170
+  "out": 163
  },
  {
   "question": "How does the development server start and pick its host and port?",
   "mode": "agent",
   "right": true,
-  "total_ms": 8238,
-  "text": "The Flask development server starts via two main mechanisms:\n\n1. **CLI Command (`flask run`)**: The `run_command` function in [src/flask/cli.py][2] handles the CLI invocation. It accepts `--host` (defaulting to `127.0.0.1`) and `--port` (defaulting to `5000`) options, which are passed to the underlying Werkzeug server.\n\n2. **Python Method (`app.run()`)**: The `run()` method in [src/flask/app.py][4] can be called directly from Python code. It accepts `host`, `port`, and `debug` parameters, with defaults of `127.0.0.1` and `5000` respectively.\n\n**Host/Port Selection**:\n- The default host is `127.0.0.1` (localhost) unless overridden via `--host=0.0.0.0` to make it externally accessible [5].\n- The default port is `5000`, but can be changed with `--port N` or by setting the `SERVER_NAME` config variable [4][2].\n\nIf another process is already using port 5000, you'll see an `OSError` and must either stop that process or use a different port [1][3].",
+  "total_ms": 6749,
+  "text": "The Flask development server starts via two main methods, each with different ways to configure the host and port:\n\n**1. Via CLI (`flask run` command):**\n- Host defaults to `127.0.0.1` [2]\n- Port defaults to `5000` [2]\n- Can be overridden with `--host` and `--port` options [2]\n\n**2. Via Python (`app.run()` method):**\n- Host defaults to `127.0.0.1` or the host from `SERVER_NAME` config [4]\n- Port defaults to `5000` or the port from `SERVER_NAME` config [4]\n- Can be overridden by passing `host` and `port` parameters directly [4]\n\n**Key points:**\n- The `SERVER_NAME` configuration variable can override both default host and port values [4][2]\n- When running from CLI, Flask checks for the `FLASK_RUN_FROM_CLI` environment variable to prevent blocking if called from within another server context [4]\n- Port 5000 may be unavailable on macOS Monterey+ due to an automatic AirPlay Receiver service using that port [1][6]",
   "sources": [
    {
     "path": "docs/server.rst",
@@ -2211,14 +2211,14 @@
   ],
   "steps": [],
   "in": 4783,
-  "out": 289
+  "out": 260
  },
  {
   "question": "Which code logs the traceback for a failed request?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5025,
-  "text": "The code that logs the traceback for a failed request is in `src/flask/app.py` at line 864-877, specifically in the `log_exception` method [1]. This method is called by `handle_exception` (lines 811-862) when an exception occurs and debugging is disabled or PROPAGATE_EXCEPTIONS is False.\n\nThe key function is:\n```python\ndef log_exception(\n    self,\n    exc_info: tuple[type, BaseException, TracebackType] | tuple[None, None, None],\n) -> None:\n    self.logger.error(\n        f\"Exception on {request.path} [{request.method}]\", exc_info=exc_info\n    )\n```\n\nThis logs the exception with `exc_info` (which includes the traceback), and is called from `handle_exception` when exceptions need to be logged rather than propagated.",
+  "total_ms": 4368,
+  "text": "The code that logs the traceback for a failed request is in `src/flask/app.py` at line 864-877, specifically in the `log_exception` method [1]. This method is called by `handle_exception` (lines 811-862) when an exception occurs and debugging is disabled.\n\nThe key flow is:\n1. When an unhandled exception occurs, `handle_exception` is called [2]\n2. If `PROPAGATE_EXCEPTIONS` is False (not in debug mode), it calls `log_exception` with the exception info [2]\n3. `log_exception` logs the exception as error on the logger with the traceback using `exc_info=exc_info` [1]\n\nThe traceback is logged via `self.logger.error(..., exc_info=exc_info)` where `exc_info` contains the full traceback information from `sys.exc_info()` [2].",
   "sources": [
    {
     "path": "src/flask/app.py",
@@ -2265,14 +2265,14 @@
   ],
   "steps": [],
   "in": 2108,
-  "out": 191
+  "out": 194
  },
  {
   "question": "Where is the automatic answer to OPTIONS requests built?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4710,
-  "text": "The automatic handling of OPTIONS requests in Flask is built into the framework itself, not implemented as a separate user-facing function. Based on the sources provided:\n\n1. The core implementation is in `src/flask/app.py` [1], specifically in the `make_default_options_response()` method (lines 953-964). This method creates the default OPTIONS response by:\n   - Getting the URL adapter from the request context\n   - Calling `adapter.allowed_methods()` to get allowed methods\n   - Creating a response with those methods added via `rv.allow.update(methods)`\n\n2. The `provide_automatic_options` attribute (used in tests [2][3][4]) is a user-facing mechanism that controls whether automatic OPTIONS handling should be applied, but it doesn't build the functionality itself\u2014it just toggles whether the built-in behavior is used.\n\nSo the automatic answer to OPTIONS requests is built into Flask's `make_default_options_response()` method in `src/flask/app.py`.",
+  "total_ms": 4375,
+  "text": "The automatic handling of OPTIONS requests in Flask is built into the framework itself, not implemented as a separate user-facing function. Based on the sources provided:\n\n1. The core implementation is in `src/flask/app.py` [1], specifically in the `make_default_options_response()` method (lines 953-964). This method creates the default OPTIONS response by:\n   - Getting the URL adapter from the request context\n   - Calling `adapter.allowed_methods()` to get allowed methods\n   - Creating a response with those methods added to the `allow` header\n\n2. The `provide_automatic_options` attribute (used in tests [2][3][4]) is a user-facing mechanism that controls whether automatic OPTIONS handling should be applied, but it doesn't build the functionality itself\u2014it just toggles whether the built-in behavior is used.\n\nSo the automatic answer to OPTIONS requests is built into Flask's `make_default_options_response()` method in `src/flask/app.py`.",
   "sources": [
    {
     "path": "src/flask/app.py",
@@ -2319,13 +2319,13 @@
   ],
   "steps": [],
   "in": 1758,
-  "out": 206
+  "out": 204
  },
  {
   "question": "How does the command line tool find my app object inside a module?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5382,
+  "total_ms": 5159,
   "text": "The command line tool finds your app object using two main functions in `src/flask/cli.py`:\n\n1. **`find_best_app(module)`** [3]: Automatically searches for the best Flask application in a module by:\n   - First checking for common attribute names like `\"app\"` or `\"application\"` that are already Flask instances\n   - Then looking for any Flask instance in the module's `__dict__`\n   - Finally searching for factory functions named `\"create_app\"` or `\"make_app\"` and calling them\n\n2. **`find_app_by_string(module, app_name)`** [1]: When you specify a string like `\"module:app\"` on the command line, this function parses the string to determine if it's a variable name or function call, then retrieves the appropriate Flask instance from the module\n\nThe main entry point is **`locate_app(module_name, app_name=None)`** [5], which imports the module and either calls `find_best_app()` (if no specific app name is provided) or `find_app_by_string()` (if a specific app name is given).",
   "sources": [
    {
@@ -2379,7 +2379,7 @@
   "question": "Where are .env and .flaskenv files read?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4399,
+  "total_ms": 4040,
   "text": "Based on the sources provided, `.env` and `.flaskenv` files are read in the following locations:\n\n1.  **`src/flask/cli.py`** - The `load_dotenv()` function (lines 704-769) is responsible for reading these files. It uses the `python-dotenv` library to find and load them [1].\n2.  **`docs/cli.rst`** - The documentation explains that these files are scanned upwards from the directory where the `flask` command is called to locate the files [2].\n\nThe files are loaded by the `flask` command or when calling `Flask.run()`.",
   "sources": [
    {
@@ -2433,8 +2433,8 @@
   "question": "What prints the list of all registered URLs in the terminal?",
   "mode": "agent",
   "right": true,
-  "total_ms": 2562,
-  "text": "The function that prints the list of all registered URLs in the terminal is `routes_command` [1]. It's defined in `src/flask/cli.py` and uses the `@click.command(\"routes\")` decorator. This command displays routes with their endpoints, methods, host/subdomain information (if applicable), and URL rules.",
+  "total_ms": 2904,
+  "text": "The function that prints the list of all registered URLs in the terminal is `routes_command` [1]. \n\nIt's defined in `src/flask/cli.py` and uses the `@click.command(\"routes\")` decorator. When invoked via the Flask CLI, it iterates through `current_app.url_map.iter_rules()` to collect all registered routes and displays them in a formatted table showing endpoint, methods, host/subdomain (if applicable), and rule pattern [1].",
   "sources": [
    {
     "path": "src/flask/cli.py",
@@ -2481,14 +2481,14 @@
   ],
   "steps": [],
   "in": 2645,
-  "out": 68
+  "out": 96
  },
  {
   "question": "How are command line plugins from other packages discovered?",
   "mode": "agent",
   "right": true,
-  "total_ms": 6633,
-  "text": "Command line plugins from other packages are discovered through **importable entry points** registered in the `flask.commands` group. Here's how it works:\n\n1. **Entry point discovery**: The `_load_plugin_commands()` method [1] uses `importlib.metadata` (or `importlib_metadata` for Python < 3.10) to find all entry points with the group `\"flask.commands\"`.\n\n2. **Loading commands**: For each entry point found, Flask calls `ep.load()` to get the command object and `ep.name` to get its name, then adds it to the CLI using `self.add_command()`.\n\n3. **Command lookup**: When a user runs a command like `flask some-plugin`, the `get_command()` method [2] first loads plugin commands, then looks up built-in commands, and finally app commands if needed.\n\n4. **Listing commands**: The `list_commands()` method [3] similarly loads plugins and combines them with built-in and app commands to show all available options.\n\nThe key mechanism is Python's entry points system - Flask registers itself as an entry point provider for the `\"flask.commands\"` group, and other packages can register their own CLI commands by providing entry points in their `setup.py` or `pyproject.toml` files with the same group name.",
+  "total_ms": 6106,
+  "text": "Command line plugins from other packages are discovered through **importable entry points** registered in the `flask.commands` group. Here's how it works:\n\n1. **Entry point discovery**: The `_load_plugin_commands()` method [1] iterates over metadata entry points with the group `\"flask.commands\"` using `importlib.metadata` (or `importlib_metadata` for Python < 3.10).\n\n2. **Loading commands**: For each entry point found, it calls `ep.load()` to get the command object and `ep.name` to get its name, then adds them to Flask's command registry via `self.add_command()`.\n\n3. **Entry point registration**: Other packages register their CLI commands by creating entry points in their setup configuration (typically in `setup.py`, `setup.cfg`, or `pyproject.toml`) with the format:\n   ```python\n   entry_points={\n       \"console_scripts\": [\n           \"myapp.cli=myapp.commands:cli\",\n       ],\n   }\n   ```\n   where the group is `\"flask.commands\"`.\n\nThe discovery happens automatically when Flask's CLI is invoked, regardless of whether your application has been loaded. This allows plugins to be available even before the main app context is established.",
   "sources": [
    {
     "path": "src/flask/cli.py",
@@ -2535,14 +2535,14 @@
   ],
   "steps": [],
   "in": 2855,
-  "out": 276
+  "out": 264
  },
  {
   "question": "How can settings be loaded from environment variables that share a prefix?",
   "mode": "agent",
   "right": true,
-  "total_ms": 8002,
-  "text": "Settings can be loaded from environment variables that share a prefix using the `from_prefixed_env()` method of the `Config` class. Here's how it works:\n\n1. **Method**: Use `app.config.from_prefixed_env(prefix=\"FLASK\", loads=json.loads)` [1]\n\n2. **Prefix**: By default, it looks for environment variables starting with `FLASK_`. You can customize this prefix using the `prefix` parameter [1][4].\n\n3. **Loading**: The method iterates through all environment variables, checks if they start with the specified prefix (with an underscore), and loads them into the config dictionary [1].\n\n4. **Type conversion**: Values are passed through a loading function (default is `json.loads`) to attempt converting them to more specific types like integers, booleans, or nested dictionaries [1][4].\n\n5. **Nested keys**: You can set keys in nested dictionaries by separating them with double underscores (`__`). For example, `FLASK_MYAPI__credentials__username=user123` would create `app.config[\"MYAPI\"][\"credentials\"][\"username\"]` [1][4].\n\n6. **Case handling**: On Windows, environment variable keys are always uppercase, so the method handles this automatically [4].\n\nExample usage:\n```python\napp.config.from_prefixed_env()  # Loads FLASK_* variables\n# or\napp.config.from_prefixed_env(prefix=\"MYAPP\")  # Loads MYAPP_* variables\n```",
+  "total_ms": 6961,
+  "text": "Settings can be loaded from environment variables that share a prefix using the `from_prefixed_env()` method of the `Config` class. Here's how it works:\n\n1. **Method**: Use `app.config.from_prefixed_env(prefix=\"FLASK\", loads=json.loads)` [1]\n\n2. **Prefix**: By default, it looks for environment variables starting with `FLASK_`. You can customize this prefix using the `prefix` parameter [1][4].\n\n3. **Loading**: Environment variables matching the prefix are loaded and their values are parsed (by default using `json.loads`) to convert them to appropriate types like integers, booleans, or nested dictionaries [1][4].\n\n4. **Nested keys**: You can set nested dictionary keys by separating them with double underscores (`__`). For example, `FLASK_MYAPI__credentials__username=user123` would create `app.config[\"MYAPI\"][\"credentials\"][\"username\"]` [1][4].\n\n5. **Dotenv files**: Environment variables can also be loaded from `.env` and `.flaskenv` files using the `load_dotenv()` function, which sets them in `os.environ` before they're picked up by `from_prefixed_env()` [5].\n\nExample:\n```python\napp.config.from_prefixed_env()  # Loads FLASK_SECRET_KEY, FLASK_MAIL_ENABLED, etc.\n```",
   "sources": [
    {
     "path": "src/flask/config.py",
@@ -2589,13 +2589,13 @@
   ],
   "steps": [],
   "in": 3181,
-  "out": 309
+  "out": 289
  },
  {
   "question": "How do I load settings from a TOML or JSON file?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5238,
+  "total_ms": 4794,
   "text": "To load settings from a **TOML** or **JSON** file in Flask, use the `app.config.from_file()` method with the appropriate `load` function and set `text=False` for binary mode:\n\n### For JSON files:\n```python\nimport json\napp.config.from_file(\"config.json\", load=json.load)\n```\n\n### For TOML files (Python 3.11+):\n```python\nimport tomllib\napp.config.from_file(\"config.toml\", load=tomllib.load, text=False)\n```\n\nKey points:\n- The `load` parameter is a callable that takes a file handle and returns the parsed data as a mapping.\n- Set `text=False` when loading binary files (like TOML or JSON in binary mode).\n- The filename can be relative to the config root path or an absolute path [1].\n\nFor more details, see the documentation on configuring from data files [2].",
   "sources": [
    {
@@ -2649,8 +2649,8 @@
   "question": "What does Config.from_object do with lowercase attributes?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4242,
-  "text": "Based on the source code in [1], `Config.from_object` **ignores lowercase attributes**. It only loads uppercase attributes from the object.\n\nThe relevant logic is in lines 248-250 of [1]:\n```python\nfor key in dir(obj):\n    if key.isupper():\n        self[key] = getattr(obj, key)\n```\n\nThis means:\n- Only attributes that start with an uppercase letter are loaded into the config\n- Lowercase attributes (like `debug`, `secret_key`) are skipped and not added to the config\n- This is intentional design so that lowercase names can be used for temporary values or other purposes without affecting the actual configuration",
+  "total_ms": 2342,
+  "text": "Based on the source code in [1], `Config.from_object` only processes uppercase attributes. It iterates through all attributes of the object using `dir(obj)` and then checks if each key is uppercase using `key.isupper()`. If it's not uppercase, the attribute is ignored.\n\nSo **lowercase attributes are completely skipped** and do not get loaded into the config.",
   "sources": [
    {
     "path": "src/flask/config.py",
@@ -2697,14 +2697,14 @@
   ],
   "steps": [],
   "in": 2014,
-  "out": 144
+  "out": 79
  },
  {
   "question": "How are one-time messages for the next page stored?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4346,
-  "text": "One-time messages for the next page are stored in the session under the key `_flashes` as a list of tuples containing `(category, message)`.\n\nKey details:\n- The `flash()` function appends to `session[\"_flashes\"]` [2]\n- Messages are removed from the session when retrieved by `get_flashed_messages()` via `session.pop(\"_flashes\")` [1]\n- This ensures messages only appear on the next request and then disappear\n\nThe session key `_flashes` is used because it avoids issues with external session storage implementations where changes to mutable structures might not be synchronized.",
+  "total_ms": 3850,
+  "text": "One-time messages for the next page are stored in the session under the key `_flashes` as a list of tuples containing `(category, message)`.\n\nKey details:\n- The `flash()` function appends to `session[\"_flashes\"]` [2]\n- Messages are removed from the session when retrieved by `get_flashed_messages()` [1]\n- This ensures messages only appear on the next request and not subsequent ones\n\nThe implementation uses `session.setdefault(\"_flashes\", [])` in the original approach, but the current code explicitly gets the list, appends to it, then reassigns `session[\"_flashes\"] = flashes` to ensure proper session storage [2].",
   "sources": [
    {
     "path": "src/flask/helpers.py",
@@ -2751,14 +2751,14 @@
   ],
   "steps": [],
   "in": 2436,
-  "out": 128
+  "out": 144
  },
  {
   "question": "How do I keep the request available while streaming a response?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5617,
-  "text": "To keep the request available while streaming a response, use Flask's `stream_with_context` function or decorator. This maintains the request context during generator execution, which normally disappears when the response starts.\n\n**Basic usage:**\n```python\nfrom flask import stream_with_context, request, Response\n\n@app.route('/stream')\ndef streamed_response():\n    @stream_with_context\n    def generate():\n        yield 'Hello '\n        yield request.args['name']  # Accesses request here\n        yield '!'\n    return Response(generate())\n```\n\n**Alternative usage:**\n```python\nfrom flask import stream_with_context, request, Response\n\n@app.route('/stream')\ndef streamed_response():\n    def generate():\n        yield 'Hello '\n        yield request.args['name']\n        yield '!'\n    return Response(stream_with_context(generate()))\n```\n\nThe `stream_with_context` wrapper keeps the request context active throughout the generator's execution, allowing you to access `request`, `session`, and other request-bound data [1][2][3].",
+  "total_ms": 5475,
+  "text": "To keep the request available while streaming a response, use Flask's `stream_with_context` function or decorator. This maintains the request context during generator execution, which normally ends when the view returns.\n\n**Basic usage:**\n```python\nfrom flask import stream_with_context, request\n\n@app.route('/stream')\ndef streamed_response():\n    @stream_with_context\n    def generate():\n        yield '<p>Hello '\n        yield escape(request.args['name'])  # request is available here\n        yield '!</p>'\n    return Response(generate())\n```\n\n**Alternative - wrap an existing generator:**\n```python\nfrom flask import stream_with_context, RequestContext\n\n@app.route('/stream')\ndef streamed_response():\n    def generate():\n        yield '<p>Hello '\n        yield escape(request.args['name'])\n        yield '!</p>'\n    \n    return Response(stream_with_context(generate()))\n```\n\nThe `stream_with_context` function pushes the request context onto the context stack before yielding from your generator, ensuring `request` remains accessible throughout streaming [3][4].",
   "sources": [
    {
     "path": "docs/patterns/streaming.rst",
@@ -2805,14 +2805,14 @@
   ],
   "steps": [],
   "in": 2697,
-  "out": 222
+  "out": 226
  },
  {
   "question": "What protects file downloads from a directory against path traversal?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5922,
-  "text": "The protection against path traversal attacks for file downloads is provided by the `send_from_directory` function, which uses Werkzeug's `safe_join` to ensure that client-provided paths cannot escape the specified directory [2].\n\nKey points:\n- `send_from_directory(directory, path)` ensures the final path stays within the given directory [2]\n- The `directory` parameter must be trusted (not from user input) [2]\n- The `path` parameter can come from users (e.g., `<name>` in a route), but `safe_join` prevents traversal attacks [2]\n\nExample usage:\n```python\n@app.route('/uploads/<name>')\ndef download_file(name):\n    return send_from_directory(app.config[\"UPLOAD_FOLDER\"], name)\n```\n\nThis is more secure than using `send_file` directly with user-provided paths, which would require manual path validation to prevent directory traversal [4].",
+  "total_ms": 7496,
+  "text": "The protection against path traversal attacks for file downloads is provided by the `send_from_directory` function, which uses Werkzeug's `safe_join` to ensure that client-provided paths cannot escape the specified directory.\n\nKey points:\n\n1. **`send_from_directory`** [2]: This function wraps `werkzeug.utils.send_from_directory` and explicitly states it \"uses :func:`~werkzeug.security.safe_join` to ensure the path coming from the client is not maliciously crafted to point outside the specified directory.\"\n\n2. **How it works**: The `safe_join` function checks that the `path` parameter (which comes from the client via URL) remains within the bounds of the `directory` parameter. If a path traversal attempt is detected, it will raise an error rather than allowing access to files outside the designated directory.\n\n3. **Usage example** [2]:\n   ```python\n   @app.route(\"/uploads/<path:name>\")\n   def download_file(name):\n       return send_from_directory(\n           app.config['UPLOAD_FOLDER'], name, as_attachment=True\n       )\n   ```\n\nThis is the recommended approach for serving user-requested files from a directory, as opposed to using `send_file` directly with user-provided paths, which should never be done according to [4].",
   "sources": [
    {
     "path": "docs/patterns/fileuploads.rst",
@@ -2859,14 +2859,14 @@
   ],
   "steps": [],
   "in": 4849,
-  "out": 190
+  "out": 269
  },
  {
   "question": "What happens when a request context is pushed?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5589,
-  "text": "When a request context is pushed (via `push()` in [1]), the following occurs:\n\n1. **Application context is ensured**: If there's no application context or it doesn't match the current app, a new one is created and pushed [1].\n\n2. **Request token is set**: The current request object is stored in a context variable via `_cv_request.set(self)` [1].\n\n3. **Session is opened** (if not already present): A session is created using `session_interface.open_session()` if this is the first time the request context is being pushed [1].\n\n4. **URL adapter matching**: If a URL adapter exists, `match_request()` is called to match the request URL after loading the session [1].\n\n5. **AppContext is also pushed**: The push operation automatically pushes an application context if one doesn't already exist for that app [2].\n\nThe `push()` method stores these as tokens in `_cv_tokens` which are later popped when the context is removed [3].",
+  "total_ms": 5330,
+  "text": "When a request context is pushed (via `push()` in [1]), the following occurs:\n\n1. **Application context is ensured**: If there's no application context or it doesn't match the current app, a new one is created and pushed first.\n\n2. **Request context token is stored**: The current request object and application context are appended to `_cv_tokens` for later cleanup.\n\n3. **Session is opened** (if not already present): A session is created using `session_interface.open_session()` if this is the first time the request context is being pushed, allowing custom `open_session` methods to access the request context.\n\n4. **URL adapter matching**: If a URL adapter exists, `match_request()` is called to match the request URL after loading the session, making the session available in custom URL converters.\n\nThe push also implicitly pushes an application context (as documented in [2]), and when pushed via `__enter__` ([4]), it returns the RequestContext instance itself.",
   "sources": [
    {
     "path": "src/flask/ctx.py",
@@ -2913,14 +2913,14 @@
   ],
   "steps": [],
   "in": 3012,
-  "out": 212
+  "out": 206
  },
  {
   "question": "How can a background thread or greenlet use the current request?",
   "mode": "agent",
   "right": true,
-  "total_ms": 6581,
-  "text": "To allow a background thread or greenlet to access the current request, Flask provides two main mechanisms:\n\n1. **`copy_current_request_context` decorator** [1][5]: This is the recommended approach for greenlets. It copies the current request context (including `request`, `session`, and `app`) when the decorated function is called, making it available within that greenlet. The copied context is then used to execute the function in a thread-safe manner.\n\n2. **Manual context copying** [1][4]: You can manually copy a request context using `reqctx = request_ctx.copy()` and then use it with a `with` block in your greenlet:\n   ```python\n   reqctx = request_ctx.copy()\n   \n   def g():\n       with reqctx:\n           # Access flask.request, flask.session, etc. here\n           pass\n   ```\n\nThe key point is that **context copying only works within the same thread/greenlet** - you cannot share a context between different threads unless you manually lock access to the request object [4]. The `copy_current_request_context` decorator handles this automatically for greenlets by creating a copy of the context and using it in a thread-safe way.",
+  "total_ms": 5763,
+  "text": "To allow a background thread or greenlet to access the current request, Flask provides two main mechanisms:\n\n1. **`copy_current_request_context` decorator** [1]: This is the recommended approach for greenlets. It copies the current request context (including `request`, `session`, and `app`) when the decorated function is called, making it available within that greenlet.\n\n2. **Manual context copying**: You can manually copy a request context using `reqctx = request_ctx.copy()` [2], then use it with a `with` block in your greenlet to restore access to request-related objects.\n\nThe key points are:\n- Request contexts are thread/greenlet-local and cannot be shared directly between threads\n- The `copy_current_request_context` decorator automatically handles copying the context when the decorated function is called\n- Manual copying creates a new context object that can be used in greenlets with a `with` statement to manage the context lifecycle\n\nBoth approaches ensure that background workers have access to request data like `flask.request`, `flask.session`, and `flask.current_app`.",
   "sources": [
    {
     "path": "src/flask/ctx.py",
@@ -2967,14 +2967,14 @@
   ],
   "steps": [],
   "in": 3086,
-  "out": 254
+  "out": 227
  },
  {
   "question": "In what order are template folders of the app and blueprints searched?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4846,
-  "text": "Based on the sources provided, here is the order in which template folders are searched:\n\n1.  **Application's template folder** (highest priority)\n    *   This is handled by `self.app.jinja_loader` [3].\n2.  **Blueprints' template folders** (lower priority)\n    *   These are handled by iterating through blueprints via `self.app.iter_blueprints()` and checking their respective `jinja_loader`s [3].\n\nThe documentation confirms this order, stating that the \"template folder is added to the search path of templates but with a lower priority than the actual application's template folder\" [1]. This ensures that if a blueprint provides a template with the same relative path as one in the application's folder, the application's version takes precedence.",
+  "total_ms": 4497,
+  "text": "Based on the sources provided, here is the order in which template folders are searched:\n\n1.  **Application's template folder** (highest priority)\n    *   This is checked first via `self.app.jinja_loader` [3].\n2.  **Blueprints' template folders** (lower priority)\n    *   These are checked after the application's folder, iterating through all blueprints via `self.app.iter_blueprints()` [3].\n\nThe documentation confirms this order by stating that the template folder is added to the search path \"with a lower priority than the actual application's template folder\" [1]. This means if a template exists in both the application and a blueprint with the same relative path, the application's version will be used.",
   "sources": [
    {
     "path": "docs/blueprints.rst",
@@ -3021,14 +3021,14 @@
   ],
   "steps": [],
   "in": 3172,
-  "out": 163
+  "out": 156
  },
  {
   "question": "How does a class with get and post methods become a view?",
   "mode": "agent",
   "right": true,
-  "total_ms": 8917,
-  "text": "A class with `get` and `post` methods becomes a Flask view through the following process:\n\n1. **Inherit from MethodView**: The class must subclass `flask.views.MethodView` (or `flask.views.View`) [5][4].\n\n2. **Define HTTP method handlers**: Implement methods named after HTTP verbs in lowercase (e.g., `get`, `post`, `put`, `delete`). These correspond to the HTTP methods they handle [3][4].\n\n3. **Call `as_view()`**: Register the class as a view function by calling `ClassName.as_view(name)` where `name` is the name to use with `url_for` [2].\n\n4. **Add URL rule**: Use `app.add_url_rule()` with the returned view function from `as_view()` [3][4].\n\nThe `MethodView.__init_subclass__()` method automatically detects which HTTP methods are implemented in the class and sets the `cls.methods` attribute based on those methods [4]. When a request comes in, `dispatch_request()` is called, which looks up the corresponding method (e.g., `get`, `post`) and calls it with any URL variables as arguments [4].\n\nExample:\n```python\nclass CounterAPI(MethodView):\n    def get(self):\n        return str(session.get(\"counter\", 0))\n    \n    def post(self):\n        session[\"counter\"] = session.get(\"counter\", 0) + 1\n        return redirect(url_for(\"counter\"))\n\napp.add_url_rule(\n    \"/counter\", \n    view_func=CounterAPI.as_view(\"counter\")\n)\n```",
+  "total_ms": 6899,
+  "text": "A class with `get` and `post` methods becomes a Flask view through the following process:\n\n1. **Inherit from MethodView**: The class must subclass `flask.views.MethodView` (not just `View`). This is shown in [3] where `ItemAPI` and `GroupAPI` both inherit from `MethodView`.\n\n2. **Define HTTP methods**: Implement methods with lowercase names matching HTTP verbs (e.g., `get`, `post`, `patch`, `delete`). These map to the corresponding HTTP request methods.\n\n3. **Call as_view()**: Use the class method `as_view()` to convert the class into a view function that can be registered with Flask's routing system:\n   ```python\n   app.add_url_rule(\"/path\", view_func=MyClass.as_view(\"my-view\"))\n   ```\n\n4. **Method dispatching**: When a request comes in, `MethodView.dispatch_request()` automatically finds the matching method based on the HTTP method (e.g., `request.method.lower()` returns \"get\" for GET requests) and calls it [4].\n\nThe key difference from regular `View` classes is that `MethodView` handles multiple HTTP methods by dispatching to different instance methods, making it ideal for REST APIs.",
   "sources": [
    {
     "path": "docs/views.rst",
@@ -3075,14 +3075,14 @@
   ],
   "steps": [],
   "in": 3540,
-  "out": 343
+  "out": 263
  },
  {
   "question": "Why does adding a route after the first request raise an error?",
   "mode": "agent",
   "right": false,
-  "total_ms": 5506,
-  "text": "Adding a route after the first request raises an error because Flask's debug mode intercepts routing exceptions and replaces certain redirects with `FormDataRoutingRedirect` (which inherits from `AssertionError`) [5]. \n\nWhen you add a URL rule after making a request, it triggers a routing exception. In debug mode, if this exception is a `RequestRedirect` and the redirect code isn't 307 or 308, Flask raises `FormDataRoutingRedirect` instead of letting the redirect proceed [3]. This prevents browsers from dropping form data during redirects.\n\nThe error message includes \"setup method 'add_url_rule'\" because the routing exception occurs when trying to add the new route rule [1].",
+  "total_ms": 4010,
+  "text": "Adding a route after the first request raises an error because Flask's debug mode intercepts routing exceptions and replaces certain redirects with `FormDataRoutingRedirect` (which inherits from `AssertionError`) [3][5]. \n\nWhen you add a URL rule after making a request, it triggers a routing exception. In debug mode, if this exception is a `RequestRedirect` with a code other than 307 or 308 and the method isn't GET/HEAD/OPTIONS, Flask raises `FormDataRoutingRedirect` instead [3]. This happens because such redirects would cause browsers to drop form data.\n\nThe test confirms this behavior: after making a request, adding `/foo` with `endpoint=\"late\"` raises an `AssertionError` containing \"setup method 'add_url_rule'\" [1].",
   "sources": [
    {
     "path": "tests/test_basic.py",
@@ -3129,14 +3129,14 @@
   ],
   "steps": [],
   "in": 1755,
-  "out": 143
+  "out": 164
  },
  {
   "question": "How does Flask choose the most specific error handler for an exception?",
   "mode": "agent",
   "right": true,
-  "total_ms": 7341,
-  "text": "Based on the sources provided, Flask chooses the most specific error handler through the following process:\n\n1. **Lookup order** [1]: The `_find_error_handler` method looks up handlers in this sequence:\n   - Blueprint handler for a specific code (e.g., `@app.errorhandler(404)`)\n   - App handler for a specific code (e.g., `@app.errorhandler(500)`)\n   - Blueprint handler for an exception class (e.g., `@blueprint.errorhandler(ConnectionRefusedError)`)\n   - App handler for an exception class (e.g., `@app.errorhandler(DatabaseError)`)\n\n2. **Exception class hierarchy (MRO)** [1]: For each code level, Flask iterates through the exception's Method Resolution Order (`exc_class.__mro__`), checking handlers from most specific to most general. This means if both a handler for `ConnectionRefusedError` and one for its parent `ConnectionError` exist, the more specific one is chosen first.\n\n3. **Blueprint precedence** [2]: Handlers registered on blueprints take precedence over global app handlers, but only if the blueprint is handling the request that raises the exception. Blueprints cannot handle 404 errors since routing occurs before the blueprint is determined.\n\nThe key mechanism is that Flask checks both code-based and class-based handlers at each level (blueprint then app), and within each level, it uses the MRO to find the most specific exception handler first [1][2].",
+  "total_ms": 6856,
+  "text": "Based on the sources provided, Flask chooses the most specific error handler through the following process:\n\n1. **Lookup order** [1]: The `_find_error_handler` method looks up handlers in this sequence:\n   - Blueprint handler for a specific code (e.g., `@app.errorhandler(404)`)\n   - App handler for a specific code (e.g., `@app.errorhandler(500)`)\n   - Blueprint handler for an exception class (e.g., `@blueprint.errorhandler(ConnectionRefusedError)`)\n   - App handler for an exception class (e.g., `@app.errorhandler(DatabaseError)`)\n\n2. **Exception class hierarchy (MRO)** [1]: For each code level, Flask iterates through the exception's Method Resolution Order (`exc_class.__mro__`), checking handlers from most specific to most general. This means if both a handler for `ConnectionRefusedError` and one for its parent `ConnectionError` exist, the more specific one is chosen first.\n\n3. **Blueprint precedence** [2]: Blueprint error handlers take precedence over app-level handlers when the blueprint is handling the request that raises the exception.\n\n4. **Code-first lookup** [2]: Flask first looks up handlers by HTTP status code, then falls back to looking up by exception class hierarchy if no code-specific handler exists.",
   "sources": [
    {
     "path": "src/flask/sansio/app.py",
@@ -3183,14 +3183,14 @@
   ],
   "steps": [],
   "in": 2874,
-  "out": 318
+  "out": 286
  },
  {
   "question": "How are dates, UUIDs and dataclasses converted to JSON?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4872,
-  "text": "Dates, UUIDs, and dataclasses are converted to JSON using the `_default` function in `src/flask/json/provider.py`:\n\n1.  **Dates**: Both `datetime.datetime` and `datetime.date` objects are serialized to RFC 822 strings (HTTP date format) via the `http_date()` function [1][2].\n2.  **UUIDs**: `uuid.UUID` objects are converted directly to their string representation using `str(o)` [1].\n3.  **Dataclasses**: Dataclass instances are serialized by converting them to dictionaries using `dataclasses.asdict()` [1].\n\nThis logic is implemented in the `_default` function, which is used as the `default` argument for `json.dumps()` calls made by the `DefaultJSONProvider` class [2][3].",
+  "total_ms": 4223,
+  "text": "Dates, UUIDs, and dataclasses are converted to JSON using the `_default` function in `src/flask/json/provider.py`:\n\n1.  **Dates**: Both `datetime.datetime` and `datetime.date` objects are serialized to RFC 822 date strings using the `http_date()` function imported from `werkzeug.http` [1].\n2.  **UUIDs**: `uuid.UUID` objects are converted directly to their string representation using `str(o)` [1].\n3.  **Dataclasses**: Objects that are instances of `dataclasses.dataclass` are serialized by converting them to dictionaries using `dataclasses.asdict()` [1].\n\nThis logic is implemented in the `_default` function, which is used as the `default` argument for `json.dumps()` calls made by the `DefaultJSONProvider` class [2][6].",
   "sources": [
    {
     "path": "src/flask/json/provider.py",
@@ -3237,13 +3237,13 @@
   ],
   "steps": [],
   "in": 1712,
-  "out": 169
+  "out": 178
  },
  {
   "question": "Which code calls preprocess_request?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4743,
+  "total_ms": 3802,
   "text": "The function `preprocess_request` is called by the `full_dispatch_request` method in `src/flask/app.py`.\n\nSpecifically, within `full_dispatch_request` (lines 904-920), the code executes `self.preprocess_request()` immediately after sending the `request_started` signal and before dispatching to the view function [3]. If `preprocess_request` returns a non-None value, that response is returned directly; otherwise, `dispatch_request` is called.\n\nThe implementation of `preprocess_request` itself (lines 1271-1296) iterates through registered URL value preprocessors and `before_request` handlers to perform the actual processing [1].",
   "sources": [
    {
@@ -3297,7 +3297,7 @@
   "question": "Which code calls make_default_options_response?",
   "mode": "rag",
   "right": false,
-  "total_ms": 3855,
+  "total_ms": 3970,
   "text": "The function `make_default_options_response` is called by the method `Flask.handle_method_override`, which is not explicitly shown in the provided sources but is implied to exist as it is referenced in source [1].\n\nSource [1] shows that `make_default_options_response` is defined in `src/flask/app.py` and creates a default `OPTIONS` response. It uses `request_ctx.url_adapter.allowed_methods()` to determine allowed methods and updates the response object accordingly.\n\nSource [4] demonstrates the usage of `OPTIONS` requests via the test client, where the response includes an `allow` header listing permitted methods like `GET`, `HEAD`, `OPTIONS`, and `POST`. This confirms that `make_default_options_response` is responsible for generating such responses in Flask.",
   "sources": [
    {
@@ -3351,7 +3351,7 @@
   "question": "What uses find_best_app?",
   "mode": "rag",
   "right": true,
-  "total_ms": 4353,
+  "total_ms": 3682,
   "text": "The function `find_best_app` is used by the `locate_app` function in `src/flask/cli.py`.\n\nSpecifically, `locate_app` imports a module and then calls `find_best_app` if no specific application name (`app_name`) is provided. If an `app_name` is given, `locate_app` instead calls `find_app_by_string`.\n\nHere is the relevant code flow:\n*   **File:** `src/flask/cli.py`\n*   **Function:** `locate_app` (lines 241-264)\n    *   If `app_name` is `None`, it executes `return find_best_app(module)` [4].",
   "sources": [
    {
@@ -3405,7 +3405,7 @@
   "question": "Who calls _split_blueprint_path?",
   "mode": "rag",
   "right": true,
-  "total_ms": 5217,
+  "total_ms": 4235,
   "text": "The function `_split_blueprint_path` is called by the `blueprints` property in `src/flask/wrappers.py`.\n\nSpecifically, when accessing the `blueprints` property on a request object (which inherits from `RequestWrapper`), it retrieves the current blueprint name and passes it to `_split_blueprint_path` to return a list of blueprint names from the current one up through its parents [2].\n\nThe function itself is defined in `src/flask/helpers.py` [1], but it is not called by any code within `src/flask/blueprints.py` or the documentation [3][4]. It also does not appear to be called by the `blueprint` property logic directly, which instead checks for a dot in the endpoint string [5].",
   "sources": [
    {
@@ -3459,7 +3459,7 @@
   "question": "Where is get_signing_serializer used?",
   "mode": "rag",
   "right": false,
-  "total_ms": 2724,
+  "total_ms": 3013,
   "text": "The function `get_signing_serializer` is defined in the file **`src/flask/sessions.py`** (lines 317-334). It is called by the method `open_session`, which is also located in the same file (**`src/flask/sessions.py`**, lines 336-348).\n\nIn `open_session`, the function is invoked to retrieve a serializer instance based on the application's configuration. If the serializer is successfully obtained, it is used to decode session data from cookies; otherwise, a new empty session object is returned.",
   "sources": [
    {
@@ -3513,7 +3513,7 @@
   "question": "What calls should_set_cookie?",
   "mode": "rag",
   "right": false,
-  "total_ms": 5649,
+  "total_ms": 5090,
   "text": "The function `should_set_cookie` is called by session backends to determine if a `Set-Cookie` header should be set for the response. Specifically, it is invoked when checking whether the session has been modified or if it is permanent and configured to refresh on every request [1].\n\nKey functions and files involved:\n- **Function**: `should_set_cookie` in `src/flask/sessions.py` [1]\n- **Caller**: Session backends (e.g., `SessionInterface`) when generating cookies for responses.\n- **Related function**: `get_cookie_samesite` in `src/flask/sessions.py` [2], which retrieves the SameSite attribute configuration but is not directly called by `should_set_cookie`.\n\nThe logic inside `should_set_cookie` checks if the session is modified or if it's permanent and `SESSION_REFRESH_EACH_REQUEST` is enabled. If either condition is true, the cookie should be set.",
   "sources": [
    {
@@ -3567,7 +3567,7 @@
   "question": "Which functions depend on _prepare_send_file_kwargs?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3645,
+  "total_ms": 3663,
   "text": "The function that depends on `_prepare_send_file_kwargs` is `send_from_directory`.\n\nIt calls `_prepare_send_file_kwargs` to prepare the arguments before passing them to Werkzeug's `send_from_directory`:\n```python\nreturn werkzeug.utils.send_from_directory(\n    directory, path, **_prepare_send_file_kwargs(**kwargs)\n)\n```\n[3]\n\nThe function `send_file` does not directly call `_prepare_send_file_kwargs`; instead, it is called by `send_from_directory` (and indirectly by `send_static_file`), which in turn uses the helper.",
   "sources": [
    {
@@ -3621,7 +3621,7 @@
   "question": "What calls explain_template_loading_attempts?",
   "mode": "rag",
   "right": true,
-  "total_ms": 3199,
+  "total_ms": 3214,
   "text": "The function `explain_template_loading_attempts` is called by the `_get_source_explained` method within the `DispatchingJinjaLoader` class in `src/flask/templating.py`. This occurs when the application configuration setting `EXPLAIN_TEMPLATE_LOADING` is enabled.\n\nSpecifically, inside `_get_source_explained`, after iterating through all loaders to find a template source, it imports and calls `explain_template_loading_attempts` with the app, template name, and list of attempts [3].",
   "sources": [
    {
@@ -3675,7 +3675,7 @@
   "question": "Where is _find_error_handler called?",
   "mode": "rag",
   "right": false,
-  "total_ms": 5083,
+  "total_ms": 5649,
   "text": "The `_find_error_handler` method is called within the `handle_exception` method of the Flask application class. Although the specific line calling `_find_error_handler` is not in the provided snippets, the logic flow described in [1] indicates it is used to locate a registered error handler for an exception during request processing.\n\nThe relevant files and functions involved are:\n*   **File:** `src/flask/sansio/app.py`\n    *   **Function:** `handle_exception` (calls `_find_error_handler`)\n    *   **Function:** `_find_error_handler` (defined in lines 823-846)\n*   **File:** `src/flask/sansio/scaffold.py`\n    *   **Function:** `errorhandler` (registers handlers via `register_error_handler`)\n    *   **Function:** `register_error_handler` (adds to `error_handler_spec`)\n*   **File:** `src/flask/sansio/blueprints.py`\n    *   **Function:** `app_errorhandler` (registers app-wide handlers for a blueprint)",
   "sources": [
    {
@@ -3729,7 +3729,7 @@
   "question": "What would break if I changed prepare_import?",
   "mode": "rag",
   "right": false,
-  "total_ms": 8736,
+  "total_ms": 7936,
   "text": "If you change `prepare_import`, the following components and behaviors could break, based on the provided sources:\n\n*   **CLI Application Loading**: The function is used by the Flask CLI to calculate the correct Python path for a given filename or module name [1]. Changing its logic would alter which directory is added to `sys.path` and what module name is returned.\n*   **Test Assertions**: Unit tests in `tests/test_cli.py` explicitly verify that `prepare_import` returns specific strings (e.g., `\"test\"`, `\"cliapp.inner1\"`) and sets `sys.path[0]` correctly [2]. Any deviation from the current logic would cause these assertions to fail.\n*   **Import Resolution**: The function attempts to resolve package structures by moving up directories until it finds a directory without an `__init__.py` file [1]. Changing this traversal logic could result in incorrect module names being generated or the wrong paths being added to the search path.\n*   **Side Effects on `sys.path`**: The function has a side effect of inserting the calculated package directory into `sys.path[0]` if it differs from the current value [1]. Modifying this behavior would affect how imports are resolved during the CLI execution, potentially breaking application startup or causing circular import issues.\n\nThe source code does not explicitly document other usages outside of the CLI and tests, so changes might also impact any internal Flask logic that relies on the specific path/module resolution performed by `prepare_import`, though such dependencies are not listed in the provided snippets.",
   "sources": [
    {
@@ -3783,9 +3783,16 @@
   "question": "Which code calls preprocess_request?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5102,
-  "text": "Based on the sources provided, **`preprocess_request`** is called by:\n\n1.  **`full_dispatch_request`** in `src/flask/app.py` [3]. Specifically, line 914 shows: `rv = self.preprocess_request()`.\n\nThe flow is:\n- `full_dispatch_request` (line 904) calls `preprocess_request` (line 914).\n- If `preprocess_request` returns a non-None value, the request handling stops early. Otherwise, it proceeds to call `dispatch_request`.",
+  "total_ms": 4691,
+  "text": "Based on the `find_usages` results, **only one function** calls `preprocess_request`:\n\n- **`Flask.full_dispatch_request()`** in `src/flask/app.py` (lines 913-917) [1][4]\n\nThis is called during the request dispatching process. The `full_dispatch_request` method:\n1. Sends the `request_started` signal\n2. Calls `preprocess_request()` \n3. If `preprocess_request()` returns `None`, it calls `dispatch_request()`\n4. Handles any exceptions\n5. Returns the finalized response\n\nThe `preprocess_request` method itself (lines 1271-1296) [2] iterates through registered URL value preprocessors and before-request handlers, executing them in order.",
   "sources": [
+   {
+    "path": "src/flask/app.py",
+    "symbol": "",
+    "start_line": 913,
+    "end_line": 917,
+    "content": "        try:\n            request_started.send(self, _async_wrapper=self.ensure_sync)\n            rv = self.preprocess_request()\n            if rv is None:\n                rv = self.dispatch_request()"
+   },
    {
     "path": "src/flask/app.py",
     "symbol": "Flask.preprocess_request",
@@ -3829,17 +3836,32 @@
     "content": "    @setupmethod\n    def url_value_preprocessor(\n        self,\n        f: T_url_value_preprocessor,\n    ) -> T_url_value_preprocessor:\n        \"\"\"Register a URL value preprocessor function for all view\n        functions in the application. These functions will be called before the\n        :meth:`before_request` functions.\n\n        The function can modify the values captured from the matched url before\n        they are passed to the view. For example, this can be used to pop a\n        common language code value and place it in ``g`` rather than pass it to\n        every view.\n\n        The function is passed the endpoint name and values dict. The return\n        value is ignored.\n\n        This is available on both app and blueprint objects. When used on an app, this\n        is called for every request. When used on a blueprint, this is called for\n        requests that the blueprint handles. To register with a blueprint and affect\n        every request, use :meth:`.Blueprint.app_url_value_preprocessor`.\n        \"\"\"\n        self.url_value_preprocessors[None].append(f)\n        return f"
    }
   ],
-  "steps": [],
-  "in": 1948,
-  "out": 121
+  "steps": [
+   {
+    "type": "step",
+    "tool": "find_usages",
+    "args": {
+     "name": "preprocess_request"
+    }
+   }
+  ],
+  "in": 2054,
+  "out": 170
  },
  {
   "question": "Which code calls make_default_options_response?",
   "mode": "agent",
-  "right": false,
-  "total_ms": 2579,
-  "text": "**Flask.dispatch_request** calls `make_default_options_response`.\n\nSpecifically, in [src/flask/app.py](file://src/flask/app.py) lines 897-901, when the request method is \"OPTIONS\", `dispatch_request` returns `self.make_default_options_response()`.",
+  "right": true,
+  "total_ms": 2848,
+  "text": "Based on the `find_usages` result, only one code calls `make_default_options_response`:\n\n**Flask.dispatch_request** in `src/flask/app.py` at lines 897-901 [1].\n\nSpecifically, when a request's method is \"OPTIONS\", Flask dispatches to `dispatch_request`, which then calls `self.make_default_options_response()` to create the default OPTIONS response.",
   "sources": [
+   {
+    "path": "src/flask/app.py",
+    "symbol": "",
+    "start_line": 897,
+    "end_line": 901,
+    "content": "            and req.method == \"OPTIONS\"\n        ):\n            return self.make_default_options_response()\n        # otherwise dispatch to the handler for that endpoint\n        view_args: dict[str, t.Any] = req.view_args  # type: ignore[assignment]"
+   },
    {
     "path": "src/flask/app.py",
     "symbol": "Flask.make_default_options_response",
@@ -3881,13 +3903,6 @@
     "start_line": 139,
     "end_line": 185,
     "content": "def make_response(*args: t.Any) -> Response:\n    \"\"\"Sometimes it is necessary to set additional headers in a view.  Because\n    views do not have to return response objects but can return a value that\n    is converted into a response object by Flask itself, it becomes tricky to\n    add headers to it.  This function can be called instead of using a return\n    and you will get a response object which you can use to attach headers.\n\n    If view looked like this and you want to add a new header::\n\n        def index():\n            return render_template('index.html', foo=42)\n\n    You can now do something like this::\n\n        def index():\n            response = make_response(render_template('index.html', foo=42))\n            response.headers['X-Parachutes'] = 'parachutes are cool'\n            return response\n\n    This function accepts the very same arguments you can return from a\n    view function.  This for example creates a response with a 404 error\n    code::\n\n        response = make_response(render_template('not_found.html'), 404)\n\n    The other use case of this function is to force the return value of a\n    view function into a response which is helpful with view\n    decorators::\n\n        response = make_response(view_function())\n        response.headers['X-Parachutes'] = 'parachutes are cool'\n\n    Internally this function does the following things:\n\n    -   if no arguments are passed, it creates a new response argument\n    -   if one argument is passed, :meth:`flask.Flask.make_response`\n        is invoked with it.\n    -   if more than one argument is passed, the arguments are passed\n        to the :meth:`flask.Flask.make_response` function as tuple.\n\n    .. versionadded:: 0.6\n    \"\"\"\n    if not args:\n        return current_app.response_class()\n    if len(args) == 1:\n        args = args[0]\n    return current_app.make_response(args)"
-   },
-   {
-    "path": "src/flask/app.py",
-    "symbol": "",
-    "start_line": 897,
-    "end_line": 901,
-    "content": "            and req.method == \"OPTIONS\"\n        ):\n            return self.make_default_options_response()\n        # otherwise dispatch to the handler for that endpoint\n        view_args: dict[str, t.Any] = req.view_args  # type: ignore[assignment]"
    }
   ],
   "steps": [
@@ -3899,16 +3914,37 @@
     }
    }
   ],
-  "in": 4412,
-  "out": 94
+  "in": 2252,
+  "out": 87
  },
  {
   "question": "What uses find_best_app?",
   "mode": "agent",
   "right": true,
-  "total_ms": 3961,
-  "text": "`find_best_app` is used in two places:\n\n1. **In `locate_app()`** (line 262 of `src/flask/cli.py`) [7]: When no specific app name is provided, `locate_app()` calls `find_best_app(module)` to automatically find the best Flask application in the module.\n\n2. **In tests** (`tests/test_cli.py` line 52) [9]: The function is tested directly in `test_find_best_app()`.",
+  "total_ms": 4527,
+  "text": "Based on the search results, `find_best_app` is used in two places:\n\n1. **`locate_app()` function** in `src/flask/cli.py` [7] - This is called when a user invokes a Flask CLI command without specifying an app name (e.g., `flask run` instead of `flask run:myapp`). When `app_name` is `None`, it delegates to `find_best_app()` to automatically detect the best application in the module.\n\n2. **Tests** in `tests/test_cli.py` [5] - The function is tested extensively with various scenarios including direct app instances, factory functions (`create_app`, `make_app`), and error cases.\n\nThe primary use case is automatic Flask app detection when no explicit app name is provided to a CLI command.",
   "sources": [
+   {
+    "path": "src/flask/cli.py",
+    "symbol": "",
+    "start_line": 260,
+    "end_line": 264,
+    "content": "\n    if app_name is None:\n        return find_best_app(module)\n    else:\n        return find_app_by_string(module, app_name)"
+   },
+   {
+    "path": "tests/test_cli.py",
+    "symbol": "",
+    "start_line": 19,
+    "end_line": 23,
+    "content": "from flask import Flask\nfrom flask.cli import AppGroup\nfrom flask.cli import find_best_app\nfrom flask.cli import FlaskGroup\nfrom flask.cli import get_version"
+   },
+   {
+    "path": "tests/test_cli.py",
+    "symbol": "",
+    "start_line": 50,
+    "end_line": 54,
+    "content": "        app = Flask(\"appname\")\n\n    assert find_best_app(Module) == Module.app\n\n    class Module:"
+   },
    {
     "path": "src/flask/cli.py",
     "symbol": "find_best_app",
@@ -3950,27 +3986,6 @@
     "start_line": 180,
     "end_line": 196,
     "content": "@pytest.mark.parametrize(\n    \"iname,aname,result\",\n    (\n        (\"cliapp.app\", None, \"testapp\"),\n        (\"cliapp.app\", \"testapp\", \"testapp\"),\n        (\"cliapp.factory\", None, \"app\"),\n        (\"cliapp.factory\", \"create_app\", \"app\"),\n        (\"cliapp.factory\", \"create_app()\", \"app\"),\n        (\"cliapp.factory\", 'create_app2(\"foo\", \"bar\")', \"app2_foo_bar\"),\n        # trailing comma space\n        (\"cliapp.factory\", 'create_app2(\"foo\", \"bar\", )', \"app2_foo_bar\"),\n        # strip whitespace\n        (\"cliapp.factory\", \" create_app () \", \"app\"),\n    ),\n)\ndef test_locate_app(test_apps, iname, aname, result):\n    assert locate_app(iname, aname).name == result"
-   },
-   {
-    "path": "src/flask/cli.py",
-    "symbol": "",
-    "start_line": 260,
-    "end_line": 264,
-    "content": "\n    if app_name is None:\n        return find_best_app(module)\n    else:\n        return find_app_by_string(module, app_name)"
-   },
-   {
-    "path": "tests/test_cli.py",
-    "symbol": "",
-    "start_line": 19,
-    "end_line": 23,
-    "content": "from flask import Flask\nfrom flask.cli import AppGroup\nfrom flask.cli import find_best_app\nfrom flask.cli import FlaskGroup\nfrom flask.cli import get_version"
-   },
-   {
-    "path": "tests/test_cli.py",
-    "symbol": "",
-    "start_line": 50,
-    "end_line": 54,
-    "content": "        app = Flask(\"appname\")\n\n    assert find_best_app(Module) == Module.app\n\n    class Module:"
    }
   ],
   "steps": [
@@ -3982,16 +3997,44 @@
     }
    }
   ],
-  "in": 4601,
-  "out": 131
+  "in": 2392,
+  "out": 169
  },
  {
   "question": "Who calls _split_blueprint_path?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5536,
-  "text": "`_split_blueprint_path` is called in **4 places**:\n\n1. **`src/flask/wrappers.py`** line 195 [2] - In the `blueprints` property of `Request`, it calls `_split_blueprint_path(name)` to get the registered blueprint names.\n\n2. **`src/flask/sansio/app.py`** line 924 [8] - In `App.inject_url_defaults()`, it uses `_split_blueprint_path(endpoint.rpartition(\".\")[0])` when processing endpoints with dots in their names.\n\n3. **File-level imports** in:\n   - `src/flask/sansio/app.py` line 24 [7]\n   - `src/flask/wrappers.py` line 12 [9]\n\nThe function is defined in `src/flask/helpers.py` lines 627-634 [1].",
+  "total_ms": 5571,
+  "text": "Based on the `find_usages` results, `_split_blueprint_path` is called in **4 places**:\n\n1. **`src/flask/sansio/app.py`** (line 924) - In the `inject_url_defaults` method when processing endpoints with dots in them [2]\n\n2. **`src/flask/wrappers.py`** (line 195) - In the `blueprints` property to return the registered blueprint names upwards through parent blueprints [4]\n\n3. **`src/flask/wrappers.py`** (line 180-195) - Also in the `blueprints` property, which calls `_split_blueprint_path(name)` where `name` is `self.blueprint` [6]\n\nThe function itself is defined in **`src/flask/helpers.py`** (lines 627-634) [5]. It recursively splits a blueprint path by dots to return all parent blueprint names.",
   "sources": [
+   {
+    "path": "src/flask/sansio/app.py",
+    "symbol": "",
+    "start_line": 22,
+    "end_line": 26,
+    "content": "from ..config import ConfigAttribute\nfrom ..ctx import _AppCtxGlobals\nfrom ..helpers import _split_blueprint_path\nfrom ..helpers import get_debug_flag\nfrom ..json.provider import DefaultJSONProvider"
+   },
+   {
+    "path": "src/flask/sansio/app.py",
+    "symbol": "",
+    "start_line": 922,
+    "end_line": 926,
+    "content": "        if \".\" in endpoint:\n            names = chain(\n                names, reversed(_split_blueprint_path(endpoint.rpartition(\".\")[0]))\n            )\n"
+   },
+   {
+    "path": "src/flask/wrappers.py",
+    "symbol": "",
+    "start_line": 10,
+    "end_line": 14,
+    "content": "from . import json\nfrom .globals import current_app\nfrom .helpers import _split_blueprint_path\n\nif t.TYPE_CHECKING:  # pragma: no cover"
+   },
+   {
+    "path": "src/flask/wrappers.py",
+    "symbol": "",
+    "start_line": 193,
+    "end_line": 197,
+    "content": "            return []\n\n        return _split_blueprint_path(name)\n\n    def _load_form_data(self) -> None:"
+   },
    {
     "path": "src/flask/helpers.py",
     "symbol": "_split_blueprint_path",
@@ -4033,34 +4076,6 @@
     "start_line": 119,
     "end_line": 173,
     "content": "class Blueprint(Scaffold):\n    \"\"\"Represents a blueprint, a collection of routes and other\n    app-related functions that can be registered on a real application\n    later.\n\n    A blueprint is an object that allows defining application functions\n    without requiring an application object ahead of time. It uses the\n    same decorators as :class:`~flask.Flask`, but defers the need for an\n    application by recording them for later registration.\n\n    Decorating a function with a blueprint creates a deferred function\n    that is called with :class:`~flask.blueprints.BlueprintSetupState`\n    when the blueprint is registered on an application.\n\n    See :doc:`/blueprints` for more information.\n\n    :param name: The name of the blueprint. Will be prepended to each\n        endpoint name.\n    :param import_name: The name of the blueprint package, usually\n        ``__name__``. This helps locate the ``root_path`` for the\n        blueprint.\n    :param static_folder: A folder with static files that should be\n        served by the blueprint's static route. The path is relative to\n        the blueprint's root path. Blueprint static files are disabled\n        by default.\n    :param static_url_path: The url to serve static files from.\n        Defaults to ``static_folder``. If the blueprint does not have\n        a ``url_prefix``, the app's static route will take precedence,\n        and the blueprint's static files won't be accessible.\n    :param template_folder: A folder with templates that should be added\n        to the app's template search path. The path is relative to the\n        blueprint's root path. Blueprint templates are disabled by\n        default. Blueprint templates have a lower precedence than those\n        in the app's templates folder.\n    :param url_prefix: A path to prepend to all of the blueprint's URLs,\n        to make them distinct from the rest of the app's routes.\n    :param subdomain: A subdomain that blueprint routes will match on by\n        default.\n    :param url_defaults: A dict of default values that blueprint routes\n        will receive by default.\n    :param root_path: By default, the blueprint will automatically set\n        this based on ``import_name``. In certain situations this\n        automatic detection can fail, so the path can be specified\n        manually instead.\n\n    .. versionchanged:: 1.1.0\n        Blueprints have a ``cli`` group to register nested CLI commands.\n        The ``cli_group`` parameter controls the name of the group under\n        the ``flask`` command.\n\n    .. versionadded:: 0.7\n    \"\"\"\n\n    _got_registered_once = False\n"
-   },
-   {
-    "path": "src/flask/sansio/app.py",
-    "symbol": "",
-    "start_line": 22,
-    "end_line": 26,
-    "content": "from ..config import ConfigAttribute\nfrom ..ctx import _AppCtxGlobals\nfrom ..helpers import _split_blueprint_path\nfrom ..helpers import get_debug_flag\nfrom ..json.provider import DefaultJSONProvider"
-   },
-   {
-    "path": "src/flask/sansio/app.py",
-    "symbol": "",
-    "start_line": 922,
-    "end_line": 926,
-    "content": "        if \".\" in endpoint:\n            names = chain(\n                names, reversed(_split_blueprint_path(endpoint.rpartition(\".\")[0]))\n            )\n"
-   },
-   {
-    "path": "src/flask/wrappers.py",
-    "symbol": "",
-    "start_line": 10,
-    "end_line": 14,
-    "content": "from . import json\nfrom .globals import current_app\nfrom .helpers import _split_blueprint_path\n\nif t.TYPE_CHECKING:  # pragma: no cover"
-   },
-   {
-    "path": "src/flask/wrappers.py",
-    "symbol": "",
-    "start_line": 193,
-    "end_line": 197,
-    "content": "            return []\n\n        return _split_blueprint_path(name)\n\n    def _load_form_data(self) -> None:"
    }
   ],
   "steps": [
@@ -4072,16 +4087,30 @@
     }
    }
   ],
-  "in": 5087,
-  "out": 220
+  "in": 2681,
+  "out": 208
  },
  {
   "question": "Where is get_signing_serializer used?",
   "mode": "agent",
   "right": true,
-  "total_ms": 5517,
-  "text": "`get_signing_serializer` is used in two places within `src/flask/sessions.py`:\n\n1. **In `open_session`** (line 337) [7]: It's called to get the serializer for loading session data from cookies.\n2. **In `save_session`** (line 386) [8]: It's called to serialize session data before storing it in a cookie.\n\nBoth methods are part of the `SecureCookieSessionInterface` class, which handles cookie-based sessions using itsdangerous for signing and `TaggedJSONSerializer` for serialization.",
+  "total_ms": 3790,
+  "text": "Based on the `find_usages` results, `get_signing_serializer` is used in **two places** within `src/flask/sessions.py`:\n\n1.  **In `SecureCookieSessionInterface.open_session` (line 337)**: It is called to retrieve the serializer needed for loading session data from cookies [1][7].\n2.  **In `SecureCookieSessionInterface.save_session` (line 386)**: It is called to serialize the session data before saving it to a cookie response [2].\n\nBoth usages are within the `SecureCookieSessionInterface` class, which handles storing sessions in signed cookies using the `itsdangerous` module.",
   "sources": [
+   {
+    "path": "src/flask/sessions.py",
+    "symbol": "",
+    "start_line": 335,
+    "end_line": 339,
+    "content": "\n    def open_session(self, app: Flask, request: Request) -> SecureCookieSession | None:\n        s = self.get_signing_serializer(app)\n        if s is None:\n            return None"
+   },
+   {
+    "path": "src/flask/sessions.py",
+    "symbol": "",
+    "start_line": 384,
+    "end_line": 388,
+    "content": "\n        expires = self.get_expiration_time(app, session)\n        val = self.get_signing_serializer(app).dumps(dict(session))  # type: ignore[union-attr]\n        response.set_cookie(\n            name,"
+   },
    {
     "path": "src/flask/sessions.py",
     "symbol": "SecureCookieSessionInterface.get_signing_serializer",
@@ -4123,20 +4152,6 @@
     "start_line": 298,
     "end_line": 316,
     "content": "class SecureCookieSessionInterface(SessionInterface):\n    \"\"\"The default session interface that stores sessions in signed cookies\n    through the :mod:`itsdangerous` module.\n    \"\"\"\n\n    #: the salt that should be applied on top of the secret key for the\n    #: signing of cookie based sessions.\n    salt = \"cookie-session\"\n    #: the hash function to use for the signature.  The default is sha1\n    digest_method = staticmethod(_lazy_sha1)\n    #: the name of the itsdangerous supported key derivation.  The default\n    #: is hmac.\n    key_derivation = \"hmac\"\n    #: A python serializer for the payload.  The default is a compact\n    #: JSON derived serializer with support for some extra Python types\n    #: such as datetime objects or tuples.\n    serializer = session_json_serializer\n    session_class = SecureCookieSession\n"
-   },
-   {
-    "path": "src/flask/sessions.py",
-    "symbol": "",
-    "start_line": 335,
-    "end_line": 339,
-    "content": "\n    def open_session(self, app: Flask, request: Request) -> SecureCookieSession | None:\n        s = self.get_signing_serializer(app)\n        if s is None:\n            return None"
-   },
-   {
-    "path": "src/flask/sessions.py",
-    "symbol": "",
-    "start_line": 384,
-    "end_line": 388,
-    "content": "\n        expires = self.get_expiration_time(app, session)\n        val = self.get_signing_serializer(app).dumps(dict(session))  # type: ignore[union-attr]\n        response.set_cookie(\n            name,"
    }
   ],
   "steps": [
@@ -4148,16 +4163,23 @@
     }
    }
   ],
-  "in": 3389,
-  "out": 154
+  "in": 1782,
+  "out": 145
  },
  {
   "question": "What calls should_set_cookie?",
   "mode": "agent",
   "right": true,
-  "total_ms": 3218,
-  "text": "`should_set_cookie` is called by `SecureCookieSessionInterface.save_session` [7]. \n\nThe call happens at line 382 in `src/flask/sessions.py`, where it checks whether a cookie should be set before saving the session. If `should_set_cookie` returns `False`, the method returns early without setting a cookie.",
+  "total_ms": 2918,
+  "text": "Based on the search results, **`SessionInterface.should_set_cookie`** is called by:\n\n1. **`SecureCookieSessionInterface.save_session`** (line 382) in `src/flask/sessions.py` [1]\n\nThe call happens when saving a session - if `should_set_cookie` returns `False`, the method returns early without setting the cookie [1].",
   "sources": [
+   {
+    "path": "src/flask/sessions.py",
+    "symbol": "",
+    "start_line": 380,
+    "end_line": 384,
+    "content": "            return\n\n        if not self.should_set_cookie(app, session):\n            return\n"
+   },
    {
     "path": "src/flask/sessions.py",
     "symbol": "SessionInterface.should_set_cookie",
@@ -4199,13 +4221,6 @@
     "start_line": 291,
     "end_line": 331,
     "content": "def test_session_using_session_settings(app, client):\n    app.config.update(\n        SERVER_NAME=\"www.example.com:8080\",\n        APPLICATION_ROOT=\"/test\",\n        SESSION_COOKIE_DOMAIN=\".example.com\",\n        SESSION_COOKIE_HTTPONLY=False,\n        SESSION_COOKIE_SECURE=True,\n        SESSION_COOKIE_PARTITIONED=True,\n        SESSION_COOKIE_SAMESITE=\"Lax\",\n        SESSION_COOKIE_PATH=\"/\",\n    )\n\n    @app.route(\"/\")\n    def index():\n        flask.session[\"testing\"] = 42\n        return \"Hello World\"\n\n    @app.route(\"/clear\")\n    def clear():\n        flask.session.pop(\"testing\", None)\n        return \"Goodbye World\"\n\n    rv = client.get(\"/\", \"http://www.example.com:8080/test/\")\n    cookie = rv.headers[\"set-cookie\"].lower()\n    # or condition for Werkzeug < 2.3\n    assert \"domain=example.com\" in cookie or \"domain=.example.com\" in cookie\n    assert \"path=/\" in cookie\n    assert \"secure\" in cookie\n    assert \"httponly\" not in cookie\n    assert \"samesite\" in cookie\n    assert \"partitioned\" in cookie\n\n    rv = client.get(\"/clear\", \"http://www.example.com:8080/test/\")\n    cookie = rv.headers[\"set-cookie\"].lower()\n    assert \"session=;\" in cookie\n    # or condition for Werkzeug < 2.3\n    assert \"domain=example.com\" in cookie or \"domain=.example.com\" in cookie\n    assert \"path=/\" in cookie\n    assert \"secure\" in cookie\n    assert \"samesite\" in cookie\n    assert \"partitioned\" in cookie"
-   },
-   {
-    "path": "src/flask/sessions.py",
-    "symbol": "",
-    "start_line": 380,
-    "end_line": 384,
-    "content": "            return\n\n        if not self.should_set_cookie(app, session):\n            return\n"
    }
   ],
   "steps": [
@@ -4217,16 +4232,30 @@
     }
    }
   ],
-  "in": 5651,
-  "out": 100
+  "in": 2855,
+  "out": 82
  },
  {
   "question": "Which functions depend on _prepare_send_file_kwargs?",
   "mode": "agent",
   "right": true,
-  "total_ms": 4538,
-  "text": "The function `_prepare_send_file_kwargs` is used by two functions in `src/flask/helpers.py`:\n\n1. **`send_file`** (line 512) - calls `_prepare_send_file_kwargs` with `path_or_file`, `environ`, and other parameters [7]\n2. **`send_from_directory`** (line 566) - calls `_prepare_send_file_kwargs` with `**kwargs` [8]\n\nBoth functions pass the prepared kwargs to their respective Werkzeug implementations (`werkzeug.utils.send_file` and `werkzeug.utils.send_from_directory`).",
+  "total_ms": 3565,
+  "text": "Based on the `find_usages` results, two functions depend on `_prepare_send_file_kwargs`:\n\n1. **`send_file`** (line 512 in `src/flask/helpers.py`) [1]\n2. **`send_from_directory`** (line 566 in `src/flask/helpers.py`) [2]\n\nBoth of these functions call `_prepare_send_file_kwargs` to prepare the keyword arguments before passing them to Werkzeug's underlying send file utilities.",
   "sources": [
+   {
+    "path": "src/flask/helpers.py",
+    "symbol": "",
+    "start_line": 510,
+    "end_line": 514,
+    "content": "    \"\"\"\n    return werkzeug.utils.send_file(  # type: ignore[return-value]\n        **_prepare_send_file_kwargs(\n            path_or_file=path_or_file,\n            environ=request.environ,"
+   },
+   {
+    "path": "src/flask/helpers.py",
+    "symbol": "",
+    "start_line": 564,
+    "end_line": 568,
+    "content": "    \"\"\"\n    return werkzeug.utils.send_from_directory(  # type: ignore[return-value]\n        directory, path, **_prepare_send_file_kwargs(**kwargs)\n    )\n"
+   },
    {
     "path": "src/flask/helpers.py",
     "symbol": "_prepare_send_file_kwargs",
@@ -4268,20 +4297,6 @@
     "start_line": 82,
     "end_line": 102,
     "content": "    def send_static_file(self, filename: str) -> Response:\n        \"\"\"The view function used to serve files from\n        :attr:`static_folder`. A route is automatically registered for\n        this view at :attr:`static_url_path` if :attr:`static_folder` is\n        set.\n\n        Note this is a duplicate of the same method in the Flask\n        class.\n\n        .. versionadded:: 0.5\n\n        \"\"\"\n        if not self.has_static_folder:\n            raise RuntimeError(\"'static_folder' must be set to serve static_files.\")\n\n        # send_file only knows to call get_send_file_max_age on the app,\n        # call it here so it works for blueprints too.\n        max_age = self.get_send_file_max_age(filename)\n        return send_from_directory(\n            t.cast(str, self.static_folder), filename, max_age=max_age\n        )"
-   },
-   {
-    "path": "src/flask/helpers.py",
-    "symbol": "",
-    "start_line": 510,
-    "end_line": 514,
-    "content": "    \"\"\"\n    return werkzeug.utils.send_file(  # type: ignore[return-value]\n        **_prepare_send_file_kwargs(\n            path_or_file=path_or_file,\n            environ=request.environ,"
-   },
-   {
-    "path": "src/flask/helpers.py",
-    "symbol": "",
-    "start_line": 564,
-    "end_line": 568,
-    "content": "    \"\"\"\n    return werkzeug.utils.send_from_directory(  # type: ignore[return-value]\n        directory, path, **_prepare_send_file_kwargs(**kwargs)\n    )\n"
    }
   ],
   "steps": [
@@ -4293,16 +4308,23 @@
     }
    }
   ],
-  "in": 6470,
-  "out": 151
+  "in": 3313,
+  "out": 102
  },
  {
   "question": "What calls explain_template_loading_attempts?",
   "mode": "agent",
   "right": true,
-  "total_ms": 3727,
-  "text": "`explain_template_loading_attempts` is called by:\n\n**DispatchingJinjaLoader._get_source_explained** in `src/flask/templating.py` [3]\n\nSpecifically, at line 84-85 of that file, after collecting all loader attempts, it imports and calls `explain_template_loading_attempts(self.app, template, attempts)` to log debugging information about the template loading process.",
+  "total_ms": 3269,
+  "text": "Based on the search results, `explain_template_loading_attempts` is called by:\n\n1. **`DispatchingJinjaLoader._get_source_explained()`** in `src/flask/templating.py` (lines 81-85) [4]\n\nThis function is invoked when template loading is being explained/debugged (when `EXPLAIN_TEMPLATE_LOADING` config is enabled). It collects all loader attempts and then calls `explain_template_loading_attempts()` to log detailed information about the template loading process.",
   "sources": [
+   {
+    "path": "src/flask/templating.py",
+    "symbol": "",
+    "start_line": 81,
+    "end_line": 85,
+    "content": "            attempts.append((loader, srcobj, rv))\n\n        from .debughelpers import explain_template_loading_attempts\n\n        explain_template_loading_attempts(self.app, template, attempts)"
+   },
    {
     "path": "src/flask/debughelpers.py",
     "symbol": "explain_template_loading_attempts",
@@ -4344,13 +4366,6 @@
     "start_line": 4,
     "end_line": 22,
     "content": "def test_template_rendered(app, client):\n    @app.route(\"/\")\n    def index():\n        return flask.render_template(\"simple_template.html\", whiskey=42)\n\n    recorded = []\n\n    def record(sender, template, context):\n        recorded.append((template, context))\n\n    flask.template_rendered.connect(record, app)\n    try:\n        client.get(\"/\")\n        assert len(recorded) == 1\n        template, context = recorded[0]\n        assert template.name == \"simple_template.html\"\n        assert context[\"whiskey\"] == 42\n    finally:\n        flask.template_rendered.disconnect(record, app)"
-   },
-   {
-    "path": "src/flask/templating.py",
-    "symbol": "",
-    "start_line": 81,
-    "end_line": 85,
-    "content": "            attempts.append((loader, srcobj, rv))\n\n        from .debughelpers import explain_template_loading_attempts\n\n        explain_template_loading_attempts(self.app, template, attempts)"
    }
   ],
   "steps": [
@@ -4362,16 +4377,37 @@
     }
    }
   ],
-  "in": 5234,
-  "out": 115
+  "in": 2657,
+  "out": 106
  },
  {
   "question": "Where is _find_error_handler called?",
   "mode": "agent",
   "right": true,
-  "total_ms": 6097,
-  "text": "`_find_error_handler` is called in three places in `src/flask/app.py`:\n\n1. **`Flask.handle_http_exception`** (line 774) [7]\n2. **`Flask.handle_user_exception`** (line 804) [8]\n3. **`Flask.handle_exception`** (line 857) [9]\n\nAll three call it with `request.blueprints` as the second argument to find an appropriate error handler for an exception.",
+  "total_ms": 3392,
+  "text": "Based on the `find_usages` results, `_find_error_handler` is called in **3 places** within `src/flask/app.py`:\n\n1.  **`Flask.handle_http_exception`** (line 774) [1]\n2.  **`Flask.handle_user_exception`** (line 804) [2]\n3.  **`Flask.handle_exception`** (line 857) [3]\n\nThese are the only locations where `_find_error_handler` is invoked in the codebase.",
   "sources": [
+   {
+    "path": "src/flask/app.py",
+    "symbol": "",
+    "start_line": 772,
+    "end_line": 776,
+    "content": "            return e\n\n        handler = self._find_error_handler(e, request.blueprints)\n        if handler is None:\n            return e"
+   },
+   {
+    "path": "src/flask/app.py",
+    "symbol": "",
+    "start_line": 802,
+    "end_line": 806,
+    "content": "            return self.handle_http_exception(e)\n\n        handler = self._find_error_handler(e, request.blueprints)\n\n        if handler is None:"
+   },
+   {
+    "path": "src/flask/app.py",
+    "symbol": "",
+    "start_line": 855,
+    "end_line": 859,
+    "content": "        server_error: InternalServerError | ft.ResponseReturnValue\n        server_error = InternalServerError(original_exception=e)\n        handler = self._find_error_handler(server_error, request.blueprints)\n\n        if handler is not None:"
+   },
    {
     "path": "src/flask/sansio/app.py",
     "symbol": "App._find_error_handler",
@@ -4413,27 +4449,6 @@
     "start_line": 595,
     "end_line": 610,
     "content": "    @setupmethod\n    def app_errorhandler(\n        self, code: type[Exception] | int\n    ) -> t.Callable[[T_error_handler], T_error_handler]:\n        \"\"\"Like :meth:`errorhandler`, but for every request, not only those handled by\n        the blueprint. Equivalent to :meth:`.Flask.errorhandler`.\n        \"\"\"\n\n        def decorator(f: T_error_handler) -> T_error_handler:\n            def from_blueprint(state: BlueprintSetupState) -> None:\n                state.app.errorhandler(code)(f)\n\n            self.record_once(from_blueprint)\n            return f\n\n        return decorator"
-   },
-   {
-    "path": "src/flask/app.py",
-    "symbol": "",
-    "start_line": 772,
-    "end_line": 776,
-    "content": "            return e\n\n        handler = self._find_error_handler(e, request.blueprints)\n        if handler is None:\n            return e"
-   },
-   {
-    "path": "src/flask/app.py",
-    "symbol": "",
-    "start_line": 802,
-    "end_line": 806,
-    "content": "            return self.handle_http_exception(e)\n\n        handler = self._find_error_handler(e, request.blueprints)\n\n        if handler is None:"
-   },
-   {
-    "path": "src/flask/app.py",
-    "symbol": "",
-    "start_line": 855,
-    "end_line": 859,
-    "content": "        server_error: InternalServerError | ft.ResponseReturnValue\n        server_error = InternalServerError(original_exception=e)\n        handler = self._find_error_handler(server_error, request.blueprints)\n\n        if handler is not None:"
    }
   ],
   "steps": [
@@ -4445,16 +4460,37 @@
     }
    }
   ],
-  "in": 4792,
-  "out": 138
+  "in": 2504,
+  "out": 118
  },
  {
   "question": "What would break if I changed prepare_import?",
   "mode": "agent",
-  "right": false,
-  "total_ms": 5144,
-  "text": "If you change `prepare_import`, the following would break:\n\n1. **CLI module resolution** [1]: The function calculates the Python path for a given filename and returns the correct module name. Changing it would cause incorrect import paths to be generated when running Flask CLI commands.\n\n2. **Test assertions** [2]: The test `test_prepare_import` in `tests/test_cli.py` directly asserts that `prepare_import` returns specific values for various inputs (like `\"test\"`, `\"test.py\"`, nested packages, etc.). Any change would likely cause these tests to fail.\n\n3. **sys.path modification side effect** [2]: The function has a side effect where it adds the parent directory to `sys.path`. Changing this behavior could affect how Flask CLI commands locate modules during import.\n\nThe key impact is that Flask's command-line interface relies on `prepare_import` to correctly resolve module names from file paths, so any modification would break the CLI's ability to properly import and execute applications.",
+  "right": true,
+  "total_ms": 6441,
+  "text": "If you change `prepare_import`, the following would break:\n\n1. **`ScriptInfo.load_app`** in `src/flask/cli.py` (lines 346-350) [1] - This function uses `prepare_import` to calculate the correct import name and path for loading Flask applications from files. Any change to how it calculates paths or module names would cause incorrect imports when running Flask CLI commands like `flask run`.\n\n2. **The test `test_prepare_import`** in `tests/test_cli.py` (lines 174-178) [3] - This directly tests the function's behavior, so any change would likely fail these assertions unless you update the test expectations accordingly.\n\n3. **Import resolution for Flask CLI applications** - The function is responsible for:\n   - Calculating the correct Python module name from a file path\n   - Adding the parent directory to `sys.path` if needed\n   - Handling `__init__.py` files and package structures\n   \n   Any change could break loading of Flask apps defined in files, especially nested packages or those with non-standard paths.\n\nThe function has no other documented usages beyond these two locations, so changes would be isolated to CLI application loading and its corresponding tests.",
   "sources": [
+   {
+    "path": "src/flask/cli.py",
+    "symbol": "",
+    "start_line": 346,
+    "end_line": 350,
+    "content": "                    re.split(r\":(?![\\\\/])\", self.app_import_path, maxsplit=1) + [None]\n                )[:2]\n                import_name = prepare_import(path)\n                app = locate_app(import_name, name)\n            else:"
+   },
+   {
+    "path": "tests/test_cli.py",
+    "symbol": "",
+    "start_line": 25,
+    "end_line": 29,
+    "content": "from flask.cli import locate_app\nfrom flask.cli import NoAppException\nfrom flask.cli import prepare_import\nfrom flask.cli import run_command\nfrom flask.cli import ScriptInfo"
+   },
+   {
+    "path": "tests/test_cli.py",
+    "symbol": "",
+    "start_line": 174,
+    "end_line": 178,
+    "content": "    request.addfinalizer(reset_path)\n\n    assert prepare_import(value) == result\n    assert sys.path[0] == str(path)\n"
+   },
    {
     "path": "src/flask/cli.py",
     "symbol": "prepare_import",
@@ -4498,8 +4534,16 @@
     "content": "from flask import Flask\n\nraise ImportError()\n\ntestapp = Flask(\"testapp\")\n"
    }
   ],
-  "steps": [],
-  "in": 2911,
-  "out": 206
+  "steps": [
+   {
+    "type": "step",
+    "tool": "find_usages",
+    "args": {
+     "name": "prepare_import"
+    }
+   }
+  ],
+  "in": 3156,
+  "out": 264
  }
 ]

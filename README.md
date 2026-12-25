@@ -8,7 +8,9 @@ Point it at a GitHub repo, or upload a folder or .zip, then:
 
 Everything runs on your own computer with free local models. No API key. It can also run [online for other people](docs/DEPLOY.md), with hosted models.
 
-**[Try the demo](https://ask-my-codebase.vercel.app)**. It is a recording: full maps of [Flask](https://github.com/pallets/flask), [Express](https://github.com/expressjs/express) and [Click](https://github.com/pallets/click) with real answers, but no live model, because Vercel cannot run one.
+**[Use it online](https://codebase-intelligence-ch5t.onrender.com)** with your own project. It sleeps when nobody uses it, so the first visit can take a minute.
+
+**[Try the demo](https://ask-my-codebase.vercel.app)**, which opens at once. It is a recording: full maps of [Flask](https://github.com/pallets/flask), [Express](https://github.com/expressjs/express) and [Click](https://github.com/pallets/click) with real answers, but no live model, because Vercel cannot run one.
 
 ## Run it
 
@@ -51,10 +53,10 @@ Settings are environment variables: `CHAT_MODEL`, `EMBED_MODEL`, `OLLAMA_URL`, `
 
 | Questions | Mode | Cites the right code | Average time | Average tokens read |
 |---|---|---|---|---|
-| where is it done | rag | 27/30 | 4.5 s | 2319 |
-| where is it done | agent | 28/30 | 5.5 s | 2880 |
-| what calls it | rag | 5/10 | 4.7 s | 1822 |
-| what calls it | agent | 8/10 | 4.5 s | 4449 |
+| where is it done | rag | 27/30 | 4.6 s | 2319 |
+| where is it done | agent | 28/30 | 5.0 s | 2880 |
+| what calls it | rag | 5/10 | 4.4 s | 1822 |
+| what calls it | agent | 10/10 | 4.1 s | 2564 |
 
 This is a small test: a difference of two or three could be luck. "Default" is what the app uses. Times are from the laptop below.
 
@@ -68,7 +70,7 @@ Switching the parser from Python's own to tree-sitter left the search scores [un
 - **Every dependency is labelled confirmed or inferred**, and a chain is only as certain as its weakest link.
 - **Postgres does everything:** vectors, graph, job queue and cache. No Redis or separate vector database.
 - **Only changed files are re-indexed**, found by comparing git's own file hashes.
-- **The agent always starts from real search results.** When it could choose, it sometimes answered from memory.
+- **The agent always starts from real search results.** When it could choose, it sometimes answered from memory. Questions about callers start with a lookup in the graph, for the same reason.
 
 The reasons and alternatives are in the [study guide](docs/STUDY_GUIDE.md).
 

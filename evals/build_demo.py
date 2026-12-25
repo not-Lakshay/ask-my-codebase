@@ -14,7 +14,7 @@ from app.main import repo_file, repo_impact
 from evals.run import COMMIT, HERE, URL, build
 
 NOTE = ("This online version is a recording. The maps and impact are complete, and the answers are real ones from a small "
-        "local model, so some are wrong. Adding your own project needs the full app.")
+        "local model, so some are wrong. To add your own project, use the full app.")
 OTHERS = {
     "https://github.com/expressjs/express": ("43fca52d28a422c8be48fd489cbd4f2d6152bab6", "LICENSE", [
         "What happens when a request comes in?", "How does Express send a JSON response?", "How are view templates found and rendered?",
