@@ -12,7 +12,7 @@ Everything runs on your own computer with free local models. No API key. It can 
 
 **[Try the demo](https://ask-my-codebase.vercel.app)**, which opens at once. It is a recording: full maps of [Flask](https://github.com/pallets/flask), [Express](https://github.com/expressjs/express) and [Click](https://github.com/pallets/click) with real answers, but no live model, because Vercel cannot run one.
 
-![A map of the Express source: folders drawn as islands, files as dots joined by dependency lines, with a panel for asking questions](docs/screenshot.png)
+![The Flask source as a 3D world at night: folders are islands, files are buildings. One file is marked blue, and everything that depends on it is red](docs/screenshot.jpg)
 
 ## Run it
 
