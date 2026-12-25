@@ -41,7 +41,7 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 | `app/graph.py` | What those names refer to. `Resolver.call` decides confirmed or inferred |
 | `app/main.py` | The API, streaming, limits, and `owned`, which keeps visitors' projects apart |
 | `app/llm.py` | One set of functions for two kinds of model service: local and online |
-| `app/static/world.js` | How the 3D map is built. Optional: it is the least important part to defend |
+| `app/static/world.js` | How the 3D map is built. Only looks: nothing else depends on it |
 | `evals/run.py` | How quality is measured |
 
 ## The ideas, in plain words
