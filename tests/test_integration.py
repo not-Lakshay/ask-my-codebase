@@ -227,6 +227,20 @@ def test_find_usages_does_not_hide_callers_beyond_the_limit(index_files):
     assert all(f"user_{i} " in text for i in range(answer.MAX_USAGES + 3))
 
 
+def test_the_agent_gets_the_callers_when_the_question_asks_for_them(index_files, monkeypatch):
+    repo_id = index_files({"a.py": "class Signer:\n    def save(self): pass\n", "b.py": "from a import Signer\n\ndef run():\n    Signer()\n"})
+    prompts = []
+
+    def chat(messages, tools=None):
+        prompts.append(messages[-1]["content"])
+        yield {"message": {"content": "b.py"}, "done": True}
+
+    monkeypatch.setattr(llm, "chat", chat)
+    ask = lambda question: answer.collect(answer._agent(repo_id, question, answer.Sources()))["steps"]
+    assert ask("What depends on the Signer class?")[0]["args"] == {"name": "Signer"} and "Confirmed. run (call, line 4)" in prompts[-1]
+    assert not ask("What does Signer do?") and not ask("Which Things are used?")
+
+
 def test_a_named_function_is_found_first(index_files):
     repo_id = index_files({f"f{i}.py": f"def thing_{i}():\n    pass\n" for i in range(12)})
     assert search.search(repo_id, "What does thing_7 do?")[0]["path"] == "f7.py"
