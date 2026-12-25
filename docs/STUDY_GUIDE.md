@@ -1,14 +1,12 @@
 # Study guide
 
-How to understand this project well enough to explain it and defend it.
+How this project works, why it is built this way, and where it falls short. It was built with AI assistance.
 
 ## The 30-second version
 
 > It helps you understand code you did not write. You give it a GitHub repo or your own folder. It cuts the code into functions, stores each one with a vector that captures its meaning, and works out which code depends on which. Then you can ask questions and get answers with links to the exact lines, or pick a function and see what would be affected by changing it. It runs entirely on my laptop, and can also run online for other people. I measured search and answers on test questions, and removed two popular techniques because they made results worse.
 
-The last sentence is the strongest one. Be ready to prove it (see [The numbers](#the-numbers)).
-
-If someone asks who wrote the code, say it was built with AI. What you are showing is that you understand every decision in it.
+The evidence is in [The numbers](#the-numbers).
 
 ## The two flows
 
@@ -118,16 +116,16 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 | what calls it | rag | 5/10 | 4.4 s | 1822 |
 | what calls it | agent | 10/10 | 4.1 s | 2564 |
 
-**Four findings worth telling:**
+**Four findings:**
 
 1. *Cutting at functions* took plain-English search from 21 to 28 of 30.
 2. *Two popular upgrades each made it worse*, tested separately. Mixing in keyword search took it from 28 to 21. Reranking the vector results took it from 28 to 20, and made each search over 10 times slower. Doing both gave 21, so reranking did not repair the damage either.
 3. *The agent made things up.* In the first version it chose when to search. On 4 of 30 questions it skipped searching and answered from memory, and scored 22. Now it always starts with real search results, and scores 28.
 4. *Search alone cannot answer "what calls X?"* Quick mode got 5 of 10, and once named a function that does not exist. The agent looks callers up in the graph. When the model decided whether to look, it got 8. When the app always does it for such questions, it gets 10. The order mattered too: with the callers listed after the other sources, the answers were right but cited the wrong number or none, and the score fell to 6. This was tuned on the same 10 questions, so it needs new ones to be sure.
 
-Say this before someone else does: 40 questions is small, they are all about one well-known repo, and search was chosen using the same questions it is scored on. A fair next step is 100 questions over several repos, with half kept hidden until the end. The score also checks the *citation*, not whether every sentence is true.
+The limits of this test: 40 questions is small, they are all about one well-known repo, and search was chosen using the same questions it is scored on. A fair next step is 100 questions over several repos, with half kept hidden until the end. The score also checks the *citation*, not whether every sentence is true.
 
-## Questions you may be asked
+## Common questions
 
 **How do you stop it making things up?** You cannot fully. It is told to use only the numbered sources, cite them, and say when the answer is not there. Citations make mistakes easy to catch, because each claim links to real lines.
 
@@ -141,7 +139,7 @@ Say this before someone else does: 40 questions is small, they are all about one
 
 **How would you scale it to many users?** The model is the bottleneck, since one GPU answers about one question at a time. Move it to a hosted API or several GPU servers. The online setup already does this. Then run workers as separate processes, move the per-minute limit from memory to Redis, and add logins. The database is the last thing to worry about.
 
-**What is still wrong with it?** During an update, new code is searchable before the update ends, so a link can point at slightly wrong lines. A job that hangs is not retried until a restart. Functions passed as values are not seen by the graph. Saying these yourself makes a better impression than being caught.
+**What is still wrong with it?** During an update, new code is searchable before the update ends, so a link can point at slightly wrong lines. A job that hangs is not retried until a restart. Functions passed as values are not seen by the graph.
 
 **Why is the Vercel demo only a recording?** Vercel runs short tasks. This needs a worker that keeps running and a database. The recording also opens at once and cannot run out of free allowance. The full app can run online on Render, Neon and Cloudflare; it is [here](https://codebase-intelligence-ch5t.onrender.com), and [DEPLOY.md](DEPLOY.md) shows how it was set up.
 
@@ -162,12 +160,3 @@ Changing something and watching what happens teaches more than reading. Predict 
 3. In `app/answer.py`, set `MAX_AGENT_STEPS = 1`. Which questions does the agent lose?
 4. In `app/graph.py`, set `MAX_GUESSES = 50` and look at the impact of a common method name.
 5. Stop Ollama and ask a question. Then find the code that produced the message you see.
-
-## Before you present it
-
-You are ready when you can do these without looking:
-
-- Draw both flows on paper.
-- Explain why keyword search and reranking are not used, with the number for each.
-- Explain the difference between confirmed and inferred, with an example.
-- Name three weaknesses, and how you would fix each.

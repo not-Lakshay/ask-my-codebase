@@ -12,6 +12,8 @@ Everything runs on your own computer with free local models. No API key. It can 
 
 **[Try the demo](https://ask-my-codebase.vercel.app)**, which opens at once. It is a recording: full maps of [Flask](https://github.com/pallets/flask), [Express](https://github.com/expressjs/express) and [Click](https://github.com/pallets/click) with real answers, but no live model, because Vercel cannot run one.
 
+![A map of the Express source: folders drawn as islands, files as dots joined by dependency lines, with a panel for asking questions](docs/screenshot.png)
+
 ## Run it
 
 You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), git and [Ollama](https://ollama.com). It was built and tested on Windows 11 with an RTX 4060 (8 GB).
@@ -83,7 +85,7 @@ The reasons and alternatives are in the [study guide](docs/STUDY_GUIDE.md).
 
 ## Learn how it works
 
-[docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) walks through the code, the design decisions, and the questions people are likely to ask about it.
+[docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) walks through the code, the design decisions, and common questions.
 
 ## Tests
 
