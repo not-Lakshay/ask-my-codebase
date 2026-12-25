@@ -5,50 +5,66 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codebase Intelligence</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%239fd0dc'/><circle cx='12' cy='12' r='8' fill='%23f7d774'/><circle cx='21' cy='21' r='8' fill='%23f5a98b'/><path d='M12 12 21 21' stroke='%2314313d' stroke-width='2'/><circle cx='12' cy='12' r='3' fill='%23fff' stroke='%2314313d' stroke-width='2'/><circle cx='21' cy='21' r='3' fill='%23fff' stroke='%2314313d' stroke-width='2'/></svg>">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:ital,wght@0,400;0,600;0,800;1,800&display=swap">
+<link rel="preload" href="fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="description" content="See any codebase as a world you can explore: map its files, ask it questions, and see what a change would affect.">
+<meta name="theme-color" content="#3fc4cf" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e2340" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-view="home">
 
+<div id="world">
+  <canvas id="map" aria-label="Map of files and what they depend on. Use the Impact search to explore it by keyboard."></canvas>
+  <canvas id="flat" aria-label="Flat map of files and what they depend on. Use the Impact search to explore it by keyboard." hidden></canvas>
+</div>
+
 <main id="home">
-  <section id="intro">
+  <section id="hero">
     <p id="brand">Codebase Intelligence</p>
-    <h1>Which project do you want to understand?</h1>
-    <p id="lead">Get a map of its files, ask it questions, and see what a change would affect.</p>
-    <p id="note" hidden></p>
-    <div id="adding">
-      <form id="add">
-        <input id="url" aria-label="GitHub link" placeholder="Paste a GitHub link" autocomplete="off" required>
-        <button>Add project</button>
-      </form>
-      <div id="drop">
-        <strong>Or drop a folder or .zip here</strong>
-        <div class="row">
-          <button type="button" id="pick-folder" class="plain">Choose a folder</button>
-          <button type="button" id="pick-zip" class="plain">Choose a .zip</button>
+    <div id="intro">
+      <h1>See any codebase as a world you can explore</h1>
+      <p id="lead">Get a map of its files, ask it questions, and see what a change would affect.</p>
+      <p id="note" hidden></p>
+      <div id="adding">
+        <form id="add">
+          <input id="url" aria-label="GitHub link" placeholder="Paste a GitHub link" autocomplete="off" required>
+          <button>Add project</button>
+        </form>
+        <div id="drop">
+          <button type="button" id="pick-folder" class="plain"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.5l2 2.5h6.5a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 1-1.5 1.5h-12a1.5 1.5 0 0 1-1.5-1.5z"/></svg>Choose a folder</button>
+          <button type="button" id="pick-zip" class="plain"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M3.5 12.5v2.5a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-2.5"/></svg>Choose a .zip</button>
+          <span>or drop one anywhere</span>
+          <input id="folder" type="file" webkitdirectory hidden>
+          <input id="zip" type="file" accept=".zip" hidden>
         </div>
-        <p class="dim">Only code and text files are read. <span id="privacy">They stay on the computer this app runs on.</span></p>
-        <input id="folder" type="file" webkitdirectory hidden>
-        <input id="zip" type="file" accept=".zip" hidden>
+        <p id="repo-status" role="status"></p>
+        <p id="terms">Only code and text files are read. <span id="privacy">They stay on the computer this app runs on.</span></p>
       </div>
-      <p id="repo-status" role="status"></p>
-      <div id="tries"><span>Try</span></div>
+    </div>
+    <div id="story">
+      <p id="story-text"></p>
+      <button id="pause" class="chip" hidden>Pause</button>
     </div>
   </section>
-  <section id="projects" aria-labelledby="projects-title">
-    <h2 id="projects-title">Your projects</h2>
-    <ul id="cards"></ul>
-    <p id="no-projects" hidden>Projects you add appear here, each with its own map.</p>
-  </section>
+  <div id="shelf">
+    <section id="projects" aria-labelledby="projects-title">
+      <h2 id="projects-title">Your projects</h2>
+      <ul id="cards" class="cards"></ul>
+    </section>
+    <section id="samples" aria-labelledby="samples-title">
+      <h2 id="samples-title">Start with a well-known one</h2>
+      <ul id="tries" class="cards"></ul>
+    </section>
+  </div>
+  <div id="dropping" aria-hidden="true"><p>Drop it to add it</p></div>
 </main>
 
 <main id="work">
   <section id="stage" aria-label="Dependency map">
-    <canvas id="map" aria-label="Map of files and what they depend on. Use the Impact search to explore it by keyboard."></canvas>
     <div id="controls">
       <label class="chip"><input type="checkbox" id="show-tests"> Tests and examples</label>
       <button id="cycles" class="chip" aria-pressed="false" hidden></button>
+      <button id="shape" class="chip" hidden>Flat map</button>
       <button id="fit" class="chip">Fit</button>
     </div>
     <p id="legend"></p>

@@ -3,7 +3,7 @@
 Point it at a GitHub repo, or upload a folder or .zip, then:
 
 - **Ask** questions in plain English and get answers that link to the exact lines they came from.
-- **See** a map of how the files depend on each other, drawn like an atlas: folders are countries, files are towns, dependencies are roads.
+- **See** how the files depend on each other as a small 3D world: folders are islands, files are buildings (taller when more files use them), dependencies are arcs. There is a flat map too, which is used when a device cannot show 3D.
 - **Check impact** before changing a file or function: everything that depends on it, with the line that proves it.
 
 Everything runs on your own computer with free local models. No API key. It can also run [online for other people](docs/DEPLOY.md), with hosted models.

@@ -1,11 +1,37 @@
 const $ = id => document.getElementById(id)
-const TRY = ['pallets/flask', 'expressjs/express', 'pallets/click']
 const EXAMPLES = ['What does this project do?', 'Where does the program start?', 'How are errors handled?']
 const TESTS = /(^|\/)(tests?|__tests__|examples?|benchmarks?|docs)\/|(^|\/)test_|[._](test|spec)\./
-const MAP_LEGEND = 'Each town is a file, bigger when more files use it. Each country is a folder. Roads join files that use each other, dashed when inferred.'
+const FLAT_LEGEND = 'Each town is a file, bigger when more files use it. Each country is a folder. Roads join files that use each other, dashed when inferred.'
+const WORLD_LEGEND = 'Each building is a file, taller when more files use it. Each island is a folder. Arcs join files that use each other, dashed when inferred. Drag to turn.'
+const STILL_MODE = matchMedia('(prefers-reduced-motion: reduce)')
 
 let repos = [], repo = null, graph = null, sources = [], rules
-const map = new DependencyMap($('map'), path => path ? showImpact({ path }) : clearMarks())
+const pick = path => path ? showImpact({ path }) : clearMarks()
+const flat = new DependencyMap($('flat'), pick)
+let map = flat, world = null, drawn = null // drawn: what the map shows, so that the other one can take over
+
+// The 3D world loads after the page, so the page never waits for it. Without WebGL the flat map stays.
+const worldReady = import('./world.js').then(module => {
+  world = new module.World($('map'), pick)
+  $('shape').hidden = false
+  useMap(localStorage.flatMap ? flat : world)
+}).catch(error => { console.warn('No 3D map:', error.message); useMap(flat) })
+
+function useMap(next) {
+  map = next
+  $('map').hidden = next !== world
+  if (world) world.labels.hidden = next !== world
+  $('flat').hidden = next !== flat
+  $('shape').textContent = next === flat ? '3D map' : 'Flat map'
+  makeRoom()
+  if (drawn) drawMap(...drawn)
+}
+
+function drawMap(files, links, tint) {
+  drawn = [files, links, tint]
+  map.tint = tint
+  map.setData(files, links)
+}
 
 function el(tag, text = '', props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), { textContent: text }, props)
@@ -36,7 +62,9 @@ let poll
 async function loadRepos() {
   clearTimeout(poll)
   repos = await getJson('/api/repos')
-  $('no-projects').hidden = repos.length > 0
+  document.body.classList.toggle('has-projects', repos.length > 0)
+  $('projects').hidden = !repos.length
+  showSamples()
   $('cards').replaceChildren(...repos.toReversed().map(r => {
     const card = cards.get(r.id) ?? makeCard(r)
     cards.set(r.id, card)
@@ -115,9 +143,10 @@ $('folder').onchange = $('zip').onchange = event => {
 }
 for (const type of ['dragenter', 'dragover', 'dragleave', 'drop']) addEventListener(type, event => {
   event.preventDefault() // also stops the browser from opening a file dropped beside the box
-  $('drop').classList.toggle('over', type === 'dragenter' || type === 'dragover')
+  document.body.classList.toggle('dropping', (type === 'dragenter' || type === 'dragover') && !window.DEMO && document.body.dataset.view === 'home')
 })
 addEventListener('drop', async event => {
+  document.body.classList.remove('dropping')
   const entries = [...event.dataTransfer.items].map(i => i.webkitGetAsEntry()).filter(Boolean) // must be read before any await
   if (!entries.length || window.DEMO || document.body.dataset.view !== 'home') return
   say('repo-status', `Reading ${entries[0].name}…`)
@@ -141,7 +170,9 @@ async function show() {
   document.body.dataset.view = next ? 'work' : 'home'
   document.title = next ? `${nameOf(next)} · Codebase Intelligence` : 'Codebase Intelligence'
   scrollTo(0, 0)
-  if (!next) { repo = null; return }
+  makeRoom()
+  if (!next) { repo = null; return startStory() }
+  stopStory()
   if (next.id !== repo?.id) await openRepo(next)
 }
 
@@ -181,8 +212,7 @@ function drawGraph() {
   $('cycles').textContent = `Circular imports: ${graph.shownCycles.length}`
   $('empty').hidden = files.length > 0
   $('empty').textContent = 'No dependencies found. The map covers Python and JavaScript files.'
-  map.tint = repo.id
-  map.setData(files, graph.links)
+  drawMap(files, graph.links, repo.id)
   clearMarks()
   showMostUsed()
 }
@@ -214,7 +244,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') $('code').hidden = tr
 
 let selected = null // what the impact shown on the map is about
 function mark(marks, legend) { selected = null; $('cycles').setAttribute('aria-pressed', 'false'); $('legend').textContent = legend; map.mark(marks) }
-function clearMarks() { mark(null, graph?.files.length ? MAP_LEGEND : '') }
+function clearMarks() { mark(null, graph?.files.length ? map === flat ? FLAT_LEGEND : WORLD_LEGEND : '') }
 
 $('cycles').onclick = () => {
   if ($('cycles').getAttribute('aria-pressed') === 'true') return clearMarks()
@@ -382,16 +412,113 @@ function suggest(questions) {
   $('examples').replaceChildren(...questions.map(q => el('button', q, { onclick: () => { $('question').value = q; $('ask').requestSubmit() } })))
 }
 suggest(EXAMPLES)
-$('tries').append(...TRY.map(name => el('button', name, { className: 'link', onclick: () => add(`https://github.com/${name}`) })))
 $('show-tests').onchange = () => {
   const again = selected
   drawGraph()
   if (again) showImpact(again)
 }
 $('fit').onclick = () => { map.userMoved = false; map.fit() }
-const narrow = matchMedia('(max-width: 860px)'), makeRoom = () => { map.left = narrow.matches ? 0 : 432; map.fit() }
-narrow.onchange = makeRoom
-makeRoom()
+$('shape').onclick = () => {
+  const again = selected
+  if (map === world) localStorage.flatMap = 1; else localStorage.removeItem('flatMap')
+  useMap(map === world ? flat : world)
+  clearMarks()
+  if (again) showImpact(again)
+}
+
+// Tells the map which part of it the page covers.
+const narrow = matchMedia('(max-width: 860px)')
+function makeRoom() {
+  const home = document.body.dataset.view === 'home', { height } = $('hero').getBoundingClientRect()
+  if (home) $('world').style.height = height + 'px'; else $('world').style.height = ''
+  flat.left = home ? narrow.matches ? 0 : innerWidth * .48 : narrow.matches ? 0 : 432
+  if (world) {
+    world.inset = !home ? narrow.matches ? { left: 0, top: 50, bottom: 110 } : { left: 432, top: 30, bottom: 60 } : narrow.matches ? { left: 0, top: $('intro').offsetTop + $('intro').offsetHeight, bottom: 70 } : { left: innerWidth * .46, top: 10, bottom: 90 }
+    if (world.idle !== home) world.setIdle(home)
+  }
+  map.userMoved = false
+  map.fit(false)
+}
+new ResizeObserver(makeRoom).observe($('hero'))
+
+// ---- The start page's world: a real project, in which one file after another changes ----
+
+let samples = [], story, storyPaused = STILL_MODE.matches
+const samplesReady = fetch('samples.json').then(r => r.json()).then(list => {
+  samples = list.map(s => ({
+    ...s, files: s.files.map(([path, symbols], id) => ({ id, path, symbols })), links: s.links.map(([source, target, confirmed]) => ({ source, target, confirmed: !!confirmed })),
+  }))
+  showSamples()
+}).catch(() => {}) // only decoration
+
+function showSamples() {
+  if ($('samples').hidden = !!window.DEMO || !samples.length) return
+  const mine = new Set(repos.map(r => r.url)), left = samples.toReversed().filter(s => !mine.has(s.url))
+  $('samples').hidden = !left.length
+  if ($('tries').dataset.shown === left.map(s => s.url).join()) return
+  $('tries').dataset.shown = left.map(s => s.url).join()
+  $('tries').replaceChildren(...left.map((s, i) => {
+    const picture = el('canvas', '', { ariaHidden: 'true' }), name = nameOf(s)
+    const item = el('li', '', {}, picture, el('div', '', { className: 'about' }, el('button', name, { className: 'open', ariaLabel: `Add ${name}`, onclick: () => { scrollTo({ top: 0, behavior: 'smooth' }); add(s.url) } }), el('p', `${s.count} files. Click to add it.`, { className: 'dim' })))
+    const small = new DependencyMap(picture)
+    small.tint = i * 3 + 1
+    const files = withoutTests(s.files)
+    small.setData(files, s.links)
+    return item
+  }))
+}
+
+// Which files a change to one file may reach, step by step, as a set of marks for the map.
+function spread(path, files, links) {
+  const users = Map.groupBy(links, l => l.target), marks = new Map(), byId = new Map(files.map(f => [f.id, f.path]))
+  let front = files.filter(f => f.path === path).map(f => f.id)
+  marks.set(path, { color: 'focus', strength: 1 })
+  for (let strength = 1; front.length; strength = Math.max(strength - .28, .3)) {
+    front = [...new Set(front.flatMap(id => (users.get(id) ?? []).map(l => l.source)))].filter(id => byId.has(id) && !marks.has(byId.get(id)))
+    for (const id of front) marks.set(byId.get(id), { color: 'heat', strength })
+  }
+  return marks
+}
+
+async function startStory() {
+  stopStory()
+  const mine = story = {}
+  await Promise.all([samplesReady, worldReady])
+  const sample = samples.at(-1)
+  if (story !== mine || !sample) return
+  const files = withoutTests(sample.files), ids = new Set(files.map(f => f.id)), links = sample.links.filter(l => ids.has(l.source) && ids.has(l.target))
+  map.marks = null
+  drawMap(files, links, 0)
+  $('story-text').textContent = `This is ${nameOf(sample)}. Every building is a file.`
+  $('pause').hidden = false
+  $('pause').textContent = storyPaused ? 'Play' : 'Pause'
+  if (world) world.paused = storyPaused
+  const scenes = ['globals.py', 'config.py', 'json/tag.py', 'ctx.py', 'signals.py'].map(end => files.find(f => f.path.endsWith('/' + end))).filter(Boolean)
+    .map(f => { const marks = spread(f.path, files, links); return [f.path, marks, [...marks.values()].filter(m => m.color === 'heat' && m.strength === 1).length] })
+    .filter(([, marks, direct]) => direct > 1 && marks.size > direct + 2)
+  let turn = 0
+  const next = () => {
+    if (storyPaused || document.hidden || !scenes.length || scrollY > innerHeight * .7) return mine.timer = setTimeout(next, 1000)
+    const scene = scenes[Math.floor(turn / 2) % scenes.length], show = turn++ % 2 === 0
+    map.mark(show ? scene[1] : null)
+    $('story-text').replaceChildren(...show
+      ? ['If ', el('strong', scene[0].split('/').pop()), ` changes: ${scene[2]} files use it directly, and `, el('strong', `${scene[1].size - 1 - scene[2]} more`), ' could follow.']
+      : [`This is ${nameOf(sample)}. Every building is a file.`])
+    mine.timer = setTimeout(next, show ? 7000 : 2600)
+  }
+  mine.timer = setTimeout(next, 3200)
+}
+function stopStory() {
+  if (!story) return
+  clearTimeout(story.timer)
+  story = null
+  map.mark(null)
+}
+$('pause').onclick = () => {
+  storyPaused = !storyPaused
+  $('pause').textContent = storyPaused ? 'Play' : 'Pause'
+  if (world) { world.paused = storyPaused; world.wake() }
+}
 addEventListener('hashchange', () => show().catch(e => say('status', e.message, true)))
 
 // ---- Hosted demo: no server, so it replays what evals/build_demo.py saved ----
@@ -429,6 +556,7 @@ if (window.DEMO) {
   $('note').textContent = window.DEMO
   $('note').append(' ', el('a', 'Open the full app', { href: 'https://codebase-intelligence-ch5t.onrender.com' }), ' (it may take a minute to wake up).')
   $('projects-title').textContent = 'Projects to explore'
+  document.body.classList.add('demo')
 }
 
 async function loadRules() {

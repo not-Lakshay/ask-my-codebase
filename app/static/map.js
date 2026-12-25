@@ -10,7 +10,6 @@ const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches
 class DependencyMap {
   constructor(canvas, onSelect = null) { // without onSelect it is a small picture that cannot be used
     this.canvas = canvas
-    this.ctx = canvas.getContext('2d')
     this.onSelect = onSelect
     this.nodes = []
     this.links = []
@@ -20,13 +19,19 @@ class DependencyMap {
     this.userMoved = false
     this.tint = 0
     this.left = 0 // width covered by the panel, which fit() keeps clear
+    this.start()
     new ResizeObserver(() => this.resize()).observe(canvas)
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { this.colors = null; this.draw() })
     document.fonts.ready.then(() => this.draw())
     if (onSelect) this.listen()
   }
 
-  setData(files, links) {
+  start() {
+    this.ctx = this.canvas.getContext('2d')
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { this.colors = null; this.draw() })
+  }
+
+  // Turns files and links into nodes with a starting place; step() then moves them until they settle.
+  layout(files, links) {
     const used = new Map(files.map(f => [f.id, 0])), degree = new Map(used)
     links = links.filter(l => used.has(l.source) && used.has(l.target))
     for (const l of links) {
@@ -50,8 +55,12 @@ class DependencyMap {
     })
     const byId = new Map(this.nodes.map(n => [n.id, n]))
     this.links = links.map(l => ({ ...l, source: byId.get(l.source), target: byId.get(l.target) })).filter(l => l.source && l.target)
-    this.userMoved = false
     this.energy = 1
+  }
+
+  setData(files, links) {
+    this.layout(files, links)
+    this.userMoved = false
     if (STILL || !this.onSelect) while (this.energy > 0) this.step()
     this.buildBridges()
     this.fit()
@@ -192,7 +201,7 @@ class DependencyMap {
     ctx.fillStyle = colors.ink
     ctx.globalAlpha = .7
     const size = Math.min(Math.max(reach * .42, 12), 24)
-    ctx.font = `italic 800 ${size}px Overpass, system-ui, sans-serif`
+    ctx.font = `800 ${size}px "Mona Sans", system-ui, sans-serif`
     ctx.letterSpacing = size * .06 + 'px'
     for (const { name, towns } of this.lands) { // on the strip of land above the northernmost town
       const [x, y] = at(towns.reduce((a, b) => b.y < a.y ? b : a))
@@ -240,7 +249,7 @@ class DependencyMap {
     if (!this.onSelect) return ctx.globalAlpha = 1
 
     // Labels: most important first, skipping any that would cover another.
-    ctx.font = '600 13px Overpass, system-ui, sans-serif'
+    ctx.font = '600 13px "Mona Sans", system-ui, sans-serif'
     ctx.textAlign = 'center'
     const rank = n => (n === this.hovered ? 1e6 : 0) + (near?.has(n) ? 1e5 : 0) + (marks?.has(n.path) ? 1e4 * marks.get(n.path).strength : 0) + n.radius
     const placed = []

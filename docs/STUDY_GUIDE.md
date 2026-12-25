@@ -41,6 +41,7 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 | `app/graph.py` | What those names refer to. `Resolver.call` decides confirmed or inferred |
 | `app/main.py` | The API, streaming, limits, and `owned`, which keeps visitors' projects apart |
 | `app/llm.py` | One set of functions for two kinds of model service: local and online |
+| `app/static/world.js` | How the 3D map is built. Optional: it is the least important part to defend |
 | `evals/run.py` | How quality is measured |
 
 ## The ideas, in plain words
@@ -84,6 +85,8 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 **A secret id instead of accounts.** Online, each browser gets a long random id in a cookie, and every project belongs to one id. Every request checks the owner in one place, `owned`. Someone else's project gives the same "not found" as one that does not exist, so nobody can even learn that it is there. The price: no password to lose, but clearing cookies loses the projects.
 
 **Limits at several levels.** Per minute (in memory), per visitor per day and for everyone per day (in the database, so a restart does not reset them). A visitor can clear cookies to get a new id, so only the limit for everyone truly protects the free AI allowance. Adding and reading the counter is one statement: two requests at the same moment cannot both take the last place.
+
+**The 3D world reuses the flat map's layout.** `map.js` decides where each file stands: files push each other apart, and dependencies pull like springs. `world.js` only builds, lights and animates what is there, with Three.js. So both maps always agree, and a device without 3D gets the flat one. The page draws only while something moves, to save battery, and lowers the sharpness on a slow device. The height of a building is real data: how many files use it.
 
 **No LangChain.** RAG here is a search, a string and an HTTP call. Writing it out keeps every step visible.
 
