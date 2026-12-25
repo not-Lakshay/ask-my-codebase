@@ -82,6 +82,6 @@ for number, url in enumerate([*OTHERS, URL], 1):
 write("projects.json", projects)
 
 page = (public / "index.html").read_text("utf-8")
-marker = '<script src="map.js">'
+marker = '<script src="map.js'
 assert page.count(marker) == 1
 (public / "index.html").write_text(page.replace(marker, f"<script>window.DEMO = {json.dumps(NOTE)}</script>\n{marker}"), "utf-8")

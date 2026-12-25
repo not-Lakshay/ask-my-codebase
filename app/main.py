@@ -236,4 +236,13 @@ def home(request: Request):
     return page
 
 
-app.mount("/", StaticFiles(directory=STATIC, html=True))  # last, so that /api wins
+class FreshFiles(StaticFiles):
+    """Browsers keep files but ask each time whether they changed. Otherwise an update mixes new pages with old scripts."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", FreshFiles(directory=STATIC, html=True))  # last, so that /api wins

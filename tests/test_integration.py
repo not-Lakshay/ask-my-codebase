@@ -264,6 +264,7 @@ def test_api_rejects_bad_input():
     assert client.post("/api/repos", json={"url": "file:///etc"}).status_code == 422
     assert client.post("/api/ask", json={"repo_id": 99999, "question": "Anything?"}).status_code == 404
     assert client.get("/").status_code == 200
+    assert client.get("/app.js").headers["cache-control"] == "no-cache"
 
 
 def test_a_job_interrupted_by_a_crash_runs_after_a_restart(origin):
