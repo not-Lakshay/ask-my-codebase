@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 DATA_DIR = Path(os.getenv("AMC_DATA_DIR", Path.home() / ".ask-my-codebase"))
-DATABASE_URL = os.getenv("DATABASE_URL")  # unset: start the bundled Postgres
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()  # unset: start the bundled Postgres. strip: see AI_KEY
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 AI_URL = os.getenv("AI_URL", "").strip()  # an online service that speaks the OpenAI format; unset: use Ollama
 AI_KEY = os.getenv("AI_KEY", "").strip()  # strip: keys are often pasted with a space or a line break
