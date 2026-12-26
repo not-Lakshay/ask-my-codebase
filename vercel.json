@@ -3,12 +3,11 @@
   "framework": null,
   "installCommand": "",
   "buildCommand": "",
-  "outputDirectory": "public",
-  "redirects": [
+  "outputDirectory": "app/static",
+  "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "https://codebase-intelligence-ch5t.onrender.com",
-      "permanent": false
+      "source": "/api/:path*",
+      "destination": "https://codebase-intelligence-ch5t.onrender.com/api/:path*"
     }
   ]
 }

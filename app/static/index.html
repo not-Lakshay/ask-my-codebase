@@ -8,7 +8,7 @@
 <link rel="preload" href="fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="description" content="Understand any code project: a plain summary first, then a map to explore, then answers to your questions. For beginners and developers.">
 <script>try { if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme } catch {}</script>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body data-view="home">
 
@@ -44,9 +44,17 @@
           <input id="zip" type="file" accept=".zip" hidden>
         </div>
         <p id="repo-status" role="status"></p>
-        <p id="terms">Only code and text files are read. <span id="privacy">They stay on the computer this app runs on.</span></p>
+        <p id="terms">Only code and text files are read. <span id="privacy"></span></p>
       </div>
     </div>
+    <section id="wait" aria-label="Please wait" hidden>
+      <p id="wait-text" role="status"></p>
+      <progress id="wait-bar" max="1" aria-label="Progress"></progress>
+      <div id="game" hidden>
+        <p id="game-text" aria-live="polite"></p>
+        <div id="choices" class="row"></div>
+      </div>
+    </section>
     <div id="story">
       <p id="story-text"></p>
       <button id="pause" class="chip" hidden>Pause</button>
@@ -151,7 +159,7 @@
   </aside>
 </main>
 
-<script src="map.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="map.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

@@ -33,6 +33,10 @@ The app creates its own tables.
 
 After the build, the app is at an address ending in `.onrender.com`. Every push to `main` deploys again.
 
+## 4. Vercel: the page (optional)
+
+The app works at its Render address. But while Render's server sleeps, nothing can be shown there. So the page is also served by [Vercel](https://vercel.com), which never sleeps, and [`vercel.json`](../vercel.json) passes everything under `/api` on to Render. To set it up, put your Render address into `vercel.json` and import this repo in Vercel. Then share the Vercel address. The two addresses do not share projects, because each has its own cookie.
+
 ## Check it
 
 1. Open the address, add `pallets/itsdangerous`, and wait for its map.

@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -129,9 +129,17 @@ def remove_repo(repo_id: int):
         raise HTTPException(409, str(e))
 
 
-@app.get("/api/upload-rules")
-def upload_rules():
-    """What is worth sending, so that a browser can leave out the rest of a folder."""
+def welcome(request: Request, response: Response):
+    """Give a new browser its secret id. The page may be served by another host, so its first API call does this too."""
+    if config.PUBLIC and len(request.cookies.get("visitor", "")) < VISITOR_ID_LENGTH:
+        # Lax, not strict: following a link to this site must not hand out a new id and lose the old one.
+        response.set_cookie("visitor", secrets.token_urlsafe(32), max_age=31_536_000, secure=True, httponly=True, samesite="lax")
+
+
+@app.get("/api/upload-rules", dependencies=[Depends(welcome)])
+def upload_rules(response: Response):
+    """The first thing a page asks for: which files are worth sending, and how this server is set up."""
+    response.headers["Cache-Control"] = "private, no-store"
     return {"endings": indexer.TEXT_FILES, "skip": indexer.SKIP.pattern, "max_file_bytes": indexer.MAX_FILE_BYTES,
             "max_bytes": indexer.MAX_UPLOAD_BYTES, "public": config.PUBLIC, "keep_days": config.KEEP_DAYS}
 
@@ -244,9 +252,7 @@ def stats():
 @app.get("/index.html", include_in_schema=False)
 def home(request: Request):
     page = FileResponse(STATIC / "index.html", headers={"Cache-Control": "private, no-cache"})
-    if config.PUBLIC and len(request.cookies.get("visitor", "")) < VISITOR_ID_LENGTH:
-        # Lax, not strict: following a link to this site must not hand out a new id and lose the old one.
-        page.set_cookie("visitor", secrets.token_urlsafe(32), max_age=31_536_000, secure=True, httponly=True, samesite="lax")
+    welcome(request, page)
     return page
 
 

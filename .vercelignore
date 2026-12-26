@@ -1,4 +1,6 @@
 *
-!public
-!public/**
+!app
+app/*
+!app/static
+!app/static/**
 !vercel.json

@@ -159,6 +159,19 @@ body[data-view=work] #world canvas { cursor: grab; touch-action: none; }
 #story-text:empty { display: none; }
 #story-text strong { font-weight: 750; }
 
+#wait { position: absolute; right: clamp(18px, 3vw, 44px); bottom: 26px; width: min(440px, 44vw); background: var(--paper); border-radius: 22px; padding: 18px 20px; box-shadow: var(--lift); transition: opacity .3s, transform .3s var(--ease-out); }
+@starting-style { #wait { opacity: 0; transform: translateY(12px); } }
+#wait-text { font-weight: 650; line-height: 1.35; }
+#game { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+#game-text { line-height: 1.45; min-height: 4.35em; }
+#choices { margin-top: 10px; gap: 8px; }
+#choices .plain { flex: 1; justify-content: center; white-space: normal; overflow-wrap: anywhere; }
+.cards .empty { padding-bottom: 20px; }
+.cards .empty :is(div, p) { background: linear-gradient(100deg, var(--line) 30%, var(--sunken) 50%, var(--line) 70%) 0 0 / 300% 100%; animation: wait 1.6s linear infinite; }
+.cards .empty div { height: 210px; }
+.cards .empty p { height: 16px; border-radius: 8px; margin: 18px 18px 0; width: 60%; }
+.cards .empty p + p { width: 35%; margin-top: 10px; }
+
 #shelf { position: relative; background: var(--paper); border-radius: 32px 32px 0 0; padding: clamp(28px, 4vw, 56px) clamp(18px, 5vw, 84px) clamp(40px, 6vw, 88px); display: grid; gap: clamp(36px, 5vw, 64px); min-height: 40dvh; align-content: start; }
 #shelf:not(:has(section:not([hidden]))) { display: none; }
 #shelf h2 { font-size: clamp(24px, 2.2vw, 32px); line-height: 1.1; font-weight: 800; font-stretch: 114%; letter-spacing: -.02em; margin-bottom: 20px; }
@@ -333,6 +346,8 @@ summary { padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
   #adding { margin-top: 20px; }
   #drop span { display: none; }
   #drop button { flex: 1; justify-content: center; padding-inline: 8px; }
+  #wait { position: relative; right: auto; bottom: auto; width: 100%; margin-top: 14px; order: 2; }
+  #hero:has(#wait:not([hidden])) { grid-template-rows: auto auto auto minmax(300px, 1fr); }
   #story { left: 18px; justify-content: space-between; }
   #shelf { border-radius: 26px 26px 0 0; }
   #work { height: auto; overflow: visible; }

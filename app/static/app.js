@@ -47,12 +47,31 @@ function say(id, text, bad = false) { $(id).textContent = text; $(id).classList.
 
 async function api(path, body) {
   if (window.DEMO) return demoApi(path, body)
+  await awake
   const r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (r.ok) return r
   const { detail } = await r.json().catch(() => ({}))
   throw new Error(typeof detail === 'string' ? detail : 'That request was not valid.')
 }
 const getJson = async path => (await api(path)).json()
+
+// The server may be asleep: its free plan stops it when nobody visits, and starting takes about a minute.
+// Every request waits for this. Until it is awake, the page offers something to do.
+const awake = window.DEMO ? Promise.resolve() : (async () => {
+  const slow = setTimeout(startWaiting, 1500)
+  const giveUp = Date.now() + 5 * 60_000
+  while (true) {
+    try {
+      const r = await fetch('/api/upload-rules', { signal: AbortSignal.timeout(30_000) })
+      if (r.ok && r.headers.get('content-type')?.includes('json')) { rules = await r.json(); break }
+    } catch {} // still asleep
+    if (Date.now() > giveUp) { clearTimeout(slow); stopWaiting(); throw new Error('The server does not answer. Reload the page in a few minutes.') }
+    await new Promise(done => setTimeout(done, 2000))
+  }
+  clearTimeout(slow)
+  stopWaiting()
+})()
+awake.catch(() => {}) // shown by whoever waits for it
 
 const nameOf = r => r.url.replace(/^https:\/\/github\.com\/|^upload:/, ''), uploaded = r => r.url.startsWith('upload:')
 const busy = r => ['queued', 'running'].includes(r.status)
@@ -66,6 +85,7 @@ let poll
 async function loadRepos() {
   clearTimeout(poll)
   repos = await getJson('/api/repos')
+  localStorage.projects = repos.length
   document.body.classList.toggle('has-projects', repos.length > 0)
   $('projects').hidden = !repos.length
   $('how').hidden = repos.length > 0 && !window.DEMO
@@ -80,6 +100,7 @@ async function loadRepos() {
     const now = repos.find(r => r.id === repo.id)
     if (now && now.commit !== repo.commit) await openRepo(now)
   }
+  followNew()
   if (repos.some(busy)) poll = setTimeout(() => loadRepos().catch(e => say('repo-status', e.message, true)), 1000)
 }
 
@@ -116,7 +137,25 @@ async function adding(work) {
   try { await work(); await loadRepos() }
   catch (e) { say('repo-status', e.message, true) }
 }
-const add = url => adding(async () => { await api('/api/repos', { url }); $('url').value = ''; say('repo-status', '') })
+let opening = null // the project that was just added: it opens by itself when it has been read
+const add = url => adding(async () => {
+  if (waiting) say('repo-status', 'Got it. It will be added as soon as the server is awake.')
+  const { id } = await (await api('/api/repos', { url })).json()
+  if (!repos.some(r => r.id === id && r.commit)) opening = id
+  $('url').value = ''; say('repo-status', '')
+})
+
+function followNew() {
+  const mine = repos.find(r => r.id === opening)
+  if (!mine) return
+  if (busy(mine)) {
+    const [, n, total] = mine.progress.match(/file (\d+) of (\d+)/) ?? []
+    return showWaiting(`Reading ${nameOf(mine)}${n ? `, file ${n} of ${total}` : ''}. It opens by itself when it is done.`, n ? n / total : null)
+  }
+  opening = null
+  stopWaiting()
+  if (mine.commit && document.body.dataset.view === 'home') location.hash = mine.id
+}
 
 const remove = r => confirm(`Remove ${nameOf(r)}? Its map and answers are deleted from this app. The original is not touched.`) && adding(async () => {
   const response = await fetch(`/api/repos/${r.id}`, { method: 'DELETE' })
@@ -128,6 +167,7 @@ const remove = r => confirm(`Remove ${nameOf(r)}? Its map and answers are delete
 // Sends a zip as it is, or the text files of a folder. files: [{ path, file }]
 const upload = (name, files) => adding(async () => {
   say('repo-status', `Reading ${name}…`)
+  await awake
   const skip = new RegExp(rules.skip), zip = files.length === 1 && /\.zip$/i.test(files[0].path)
   if (!zip) files = files.filter(f => rules.endings.some(e => f.path.endsWith(e)) && !skip.test(f.path) && f.file.size <= rules.max_file_bytes)
   if (!files.length) throw new Error(`No code or text files were found in ${name}.`)
@@ -135,6 +175,7 @@ const upload = (name, files) => adding(async () => {
   const body = zip ? files[0].file : JSON.stringify(Object.fromEntries(await Promise.all(files.map(async f => [f.path, await f.file.text()]))))
   const r = await fetch('/api/uploads?' + new URLSearchParams({ name: name.replace(/\.zip$/i, '') }), { method: 'PUT', headers: { 'Content-Type': zip ? 'application/zip' : 'application/json' }, body })
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'The upload failed.')
+  opening = (await r.json()).id
   say('repo-status', '')
 })
 
@@ -176,7 +217,7 @@ async function show() {
   document.title = next ? `${nameOf(next)} · Codebase Intelligence` : 'Codebase Intelligence'
   scrollTo(0, 0)
   makeRoom()
-  if (!next) { repo = null; return startStory() }
+  if (!next) { repo = null; return story || startStory() }
   stopStory()
   if (next.id !== repo?.id) await openRepo(next)
 }
@@ -504,6 +545,74 @@ async function loadStats() {
   $('stats').textContent = s.requests ? `${s.requests} questions so far, ${s.cache_hit_percent}% from cache. First word after ${sec(s.first_token_p50_ms)} typically, ${sec(s.first_token_p95_ms)} for the slowest 5%.` : ''
 }
 
+// ---- While something takes long: progress, empty cards, and a game that teaches how to read the map ----
+
+let waiting = null, playing = false
+
+function startWaiting() { // for the server. How long it takes is a guess, so the bar slows down but never stops.
+  const begun = Date.now(), tick = () => {
+    const s = (Date.now() - begun) / 1000
+    showWaiting(s < 75 ? 'Waking up the server. This takes about a minute, and the page continues by itself.' : 'Nearly there. The server is a bit slow today.', 1 - Math.exp(-s / 30))
+  }
+  tick()
+  waiting = setInterval(tick, 500)
+  const count = Math.min(localStorage.projects ?? 0, 4)
+  if (count > 0 && !repos.length) {
+    document.body.classList.add('has-projects')
+    $('projects').hidden = false
+    $('how').hidden = true
+    $('cards').replaceChildren(...Array.from({ length: count }, () => el('li', '', { className: 'empty', ariaHidden: 'true' }, el('div'), el('p'), el('p'))))
+  }
+}
+
+function showWaiting(text, share) {
+  if ($('wait-text').textContent !== text) $('wait-text').textContent = text
+  if (share == null) $('wait-bar').removeAttribute('value'); else $('wait-bar').value = share
+  if (!$('wait').hidden) return
+  $('wait').hidden = false
+  $('story').hidden = true
+  play()
+}
+
+function stopWaiting() {
+  clearInterval(waiting)
+  waiting = null
+  if ($('wait').hidden) return
+  $('wait').hidden = $('game').hidden = true
+  $('story').hidden = playing = false
+  if (story) map.mark(null)
+}
+
+// "Which of these two do more files need?" The taller building is the answer.
+async function play() {
+  await Promise.all([samplesReady, worldReady])
+  if ($('wait').hidden || !story || !samples.length) return
+  playing = true
+  let round = 0, right = 0
+  const users = Map.groupBy(drawn[1], l => l.target), files = drawn[0].map(f => ({ ...f, users: users.get(f.id)?.map(l => l.source) ?? [] }))
+  const byId = new Map(files.map(f => [f.id, f.path])), short = f => f.path.split('/').slice(-2).join('/')
+  const ask = () => {
+    const pick = () => files[Math.floor(Math.random() * files.length)]
+    let a, b
+    do { a = pick(); b = pick() } while (Math.abs(a.users.length - b.users.length) < 3)
+    map.mark(new Map([a, b].map(f => [f.path, { color: 'focus', strength: 1 }])))
+    $('game-text').replaceChildren(el('strong', round ? 'Next one: ' : 'A quick game: '), `which of the two blue files do more files need? The map ${narrow.matches ? 'below ' : ''}gives it away.`)
+    $('choices').replaceChildren(...[a, b].map(f => el('button', short(f), { type: 'button', className: 'plain', onclick: () => answer(f, a, b) })))
+  }
+  const answer = (chosen, a, b) => {
+    const [best, other] = a.users.length > b.users.length ? [a, b] : [b, a]
+    round++
+    if (chosen === best) right++
+    map.mark(new Map([[best.path, { color: 'focus', strength: 1 }], ...best.users.filter(id => byId.get(id) !== best.path).map(id => [byId.get(id), { color: 'heat', strength: 1 }])]))
+    const next = el('button', 'Next one', { type: 'button', onclick: ask })
+    $('game-text').replaceChildren(el('strong', chosen === best ? 'Right! ' : 'Not this time. '), `${best.users.length} files need ${short(best)}, now red. ${other.users.length ? `Only ${other.users.length} ${other.users.length === 1 ? 'needs' : 'need'}` : 'None need'} ${short(other)}. Taller buildings are needed by more files.`)
+    $('choices').replaceChildren(next, el('span', `${right} of ${round} right`, { className: 'dim' }))
+    next.focus({ preventScroll: true })
+  }
+  $('game').hidden = false
+  ask()
+}
+
 // ---- Page ----
 
 $('themes').querySelector(`[value=${document.documentElement.dataset.theme}]`).checked = true
@@ -553,14 +662,15 @@ function makeRoom(fly = false) {
   if (home) $('world').style.height = height + 'px'; else $('world').style.height = ''
   flat.left = home ? narrow.matches ? 0 : innerWidth * .48 : narrow.matches ? 0 : panelRoom()
   if (world) {
-    world.inset = !home ? narrow.matches ? document.body.classList.contains('reading') ? { left: 0, top: 0, bottom: 24 } : { left: 0, top: 50, bottom: 110 } : { left: panelRoom(), top: 30, bottom: 60 } : narrow.matches ? { left: 0, top: $('intro').offsetTop + $('intro').offsetHeight, bottom: 70 } : { left: innerWidth * .46, top: 10, bottom: 90 }
+    world.inset = !home ? narrow.matches ? document.body.classList.contains('reading') ? { left: 0, top: 0, bottom: 24 } : { left: 0, top: 50, bottom: 110 } : { left: panelRoom(), top: 30, bottom: 60 } : narrow.matches ? { left: 0, top: ($('wait').hidden ? $('intro') : $('wait')).offsetTop + ($('wait').hidden ? $('intro') : $('wait')).offsetHeight, bottom: 70 } : { left: innerWidth * .46, top: 10, bottom: $('wait').hidden ? 90 : $('wait').offsetHeight + 30 }
     world.quiet = document.body.classList.contains('reading')
     if (world.idle !== home) world.setIdle(home)
   }
   map.userMoved = false
   map.fit(fly === true)
 }
-new ResizeObserver(() => makeRoom()).observe($('hero'))
+const roomWatch = new ResizeObserver(() => makeRoom())
+roomWatch.observe($('hero')); roomWatch.observe($('wait'))
 
 // ---- The start page's world: a real project, in which one file after another changes ----
 
@@ -619,7 +729,7 @@ async function startStory() {
     .filter(([, marks, direct]) => direct > 1 && marks.size > direct + 2)
   let turn = 0
   const next = () => {
-    if (storyPaused || document.hidden || !scenes.length || scrollY > innerHeight * .7) return mine.timer = setTimeout(next, 1000)
+    if (playing || storyPaused || document.hidden || !scenes.length || scrollY > innerHeight * .7) return mine.timer = setTimeout(next, 1000)
     const scene = scenes[Math.floor(turn / 2) % scenes.length], show = turn++ % 2 === 0
     map.mark(show ? scene[1] : null)
     $('story-text').replaceChildren(...show
@@ -682,9 +792,15 @@ if (window.DEMO) {
 
 async function loadRules() {
   if (window.DEMO) return
-  rules = await getJson('/api/upload-rules')
-  if (rules.public) $('privacy').textContent = `The code of projects you add, from GitHub too, is stored in an online database (Neon) and sent to an AI service (Cloudflare) to answer questions. Do not add secret code. Your projects are visible only in this browser and are deleted after ${rules.keep_days} days without a visit.`
+  await awake
+  explainPrivacy(rules.public, rules.keep_days)
 }
 
+function explainPrivacy(online, days) {
+  $('privacy').textContent = !online ? 'They stay on the computer this app runs on.' : `The code of projects you add, from GitHub too, is stored in an online database (Neon) and sent to an AI service (Cloudflare) to answer questions. Do not add secret code. Your projects are visible only in this browser and are deleted after ${days} days without a visit.`
+}
+explainPrivacy(!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), 7) // a first guess, so that it can be read before the server is awake
+
+if (!location.hash && !window.DEMO) startStory()
 loadRules().then(loadRepos).then(show).catch(e => say(window.DEMO ? 'note' : 'repo-status', e.message, true))
 loadStats().catch(() => {})

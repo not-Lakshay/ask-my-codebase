@@ -9,7 +9,7 @@ Point it at a GitHub repo, or upload a folder or .zip. It explains the project f
 
 Everything runs on your own computer with free local models. No API key. It can also run [online for other people](docs/DEPLOY.md), with hosted models.
 
-**[Use it online](https://codebase-intelligence-ch5t.onrender.com)** with your own project. It sleeps when nobody uses it, so the first visit can take a minute.
+**[Use it online](https://ask-my-codebase.vercel.app)** with your own project. The server sleeps when nobody visits and takes about a minute to wake. The page opens at once and keeps you company until then.
 
 ![The Flask source as a 3D world at night: folders are islands, files are buildings. One file is marked blue, and everything that depends on it is red](docs/screenshot.jpg)
 

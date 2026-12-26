@@ -148,7 +148,7 @@ The limits of this test: 40 questions is small, they are all about one well-know
 
 **What is still wrong with it?** During an update, new code is searchable before the update ends, so a link can point at slightly wrong lines. A job that hangs is not retried until a restart. Functions passed as values are not seen by the graph.
 
-**Why is it not on Vercel?** Vercel runs short tasks. This needs a worker that keeps running, and a database. So it runs on Render, with Neon and Cloudflare: [the app](https://codebase-intelligence-ch5t.onrender.com), and [how it was set up](DEPLOY.md). An earlier version had a recorded demo on Vercel; that link now leads to the app.
+**Why two hosts, Vercel and Render?** Each does what it is good at. Vercel serves the page, which is only files, so it opens at once and never sleeps. Render runs the program: a worker that keeps running, which Vercel's short tasks cannot be. The free Render server sleeps after 15 quiet minutes and needs about a minute to start. The page hides that wait: it calls the server in the background, shows progress, empty cards and a small game, and continues by itself. Vercel passes everything under `/api` on to Render, so for the browser it is [one site](https://ask-my-codebase.vercel.app), and the cookie that keeps projects private works as before.
 
 **Why Render, Neon and Cloudflare?** Render runs an ordinary long-lived program for free. Neon is ordinary Postgres with the vector extension. Cloudflare hosts the same embedding model used locally, and its free allowance fits this app. Groq was the first idea, but its free plan allows 100 requests a day and 8,000 tokens a minute, and one agent answer can need more than that.
 

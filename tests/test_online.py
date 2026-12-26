@@ -56,6 +56,9 @@ def test_a_browser_without_an_id_is_turned_away_and_an_id_is_kept(public):
     ann = browser()
     cookie = ann.cookies["visitor"]
     assert "set-cookie" not in ann.get("/").headers and ann.cookies["visitor"] == cookie
+    elsewhere = TestClient(main.app, base_url="https://testserver")  # the page came from another host
+    elsewhere.get("/api/upload-rules")
+    assert elsewhere.get("/api/repos").json() == [] and "set-cookie" not in elsewhere.get("/api/upload-rules").headers
 
 
 def test_files_can_be_read_after_the_server_lost_its_disk(public):
