@@ -30,7 +30,7 @@ Settings are environment variables: `CHAT_MODEL`, `EMBED_MODEL`, `OLLAMA_URL`, `
 
 ## How well it works
 
-30 hand-written questions about Flask 3.1.0 of the kind "where is X done?", and 10 of the kind "what calls X?". An answer counts only if it points at the one place marked as right.
+30 questions about Flask 3.1.0, written for this project, of the kind "where is X done?", and 10 of the kind "what calls X?". An answer counts only if it points at the one place marked as right.
 
 **Search:** is the right function in the results?
 

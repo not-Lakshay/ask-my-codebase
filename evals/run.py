@@ -1,4 +1,4 @@
-"""Measure quality on hand-written questions about Flask 3.1.0.
+"""Measure quality on questions written for this project about Flask 3.1.0.
 
     python -m evals.run retrieval   does search find the right function?
     python -m evals.run answers     does the final answer cite the right function?
