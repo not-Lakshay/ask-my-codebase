@@ -72,18 +72,45 @@ def test_files_can_be_read_after_the_server_lost_its_disk(public):
 
 
 def test_daily_limits_hold_for_one_visitor_and_for_everyone(public, monkeypatch):
-    monkeypatch.setattr(config, "DAILY_PROJECTS", (2, 3))
+    monkeypatch.setattr(config, "DAILY_PROJECTS", (2, 100, 3))
     ann, bob = browser(), browser()
     assert [upload(ann, n).status_code for n in "abc"] == [202, 202, 429]
     assert [upload(bob, n).status_code for n in "ab"] == [202, 429]
     assert "This free site" in upload(browser(), "a").json()["detail"]
 
-    monkeypatch.setattr(config, "DAILY_QUESTIONS", (3, 100))
+    monkeypatch.setattr(config, "DAILY_QUESTIONS", (3, 100, 100))
     monkeypatch.setattr(llm, "chat", lambda messages, tools=None: iter([{"message": {"content": "Yes"}, "done": True}]))
     run_jobs()
     repo_id = ann.get("/api/repos").json()[0]["id"]
     ask = lambda mode: ann.post("/api/ask", json={"repo_id": repo_id, "question": "Is it saved?", "mode": mode}).status_code
     assert [ask("agent"), ask("agent"), ask("rag")] == [200, 200, 429]  # asking again costs nothing
+
+
+def test_new_cookies_and_faked_addresses_do_not_reset_the_limits(public, monkeypatch):
+    monkeypatch.setattr(config, "DAILY_PROJECTS", (5, 2, 100))
+    real = {"CF-Connecting-IP": "198.51.100.7"}
+    send = lambda headers: browser().put("/api/uploads", params={"name": "a"}, json={"a.py": "x = 1"}, headers=headers).status_code
+    assert [send({**real, "X-Forwarded-For": f"203.0.113.{n}"}) for n in range(3)] == [202, 202, 429]
+    assert send({"CF-Connecting-IP": "198.51.100.8"}) == 202
+    assert not db.query("SELECT 1 FROM daily WHERE who LIKE '%%198.51%%'")
+
+
+def test_the_address_is_only_taken_from_vercel_with_the_secret(monkeypatch):
+    def seen(**headers):
+        raw = [(k.replace("_", "-").encode(), v.encode()) for k, v in headers.items()]
+        return main.address(main.Request({"type": "http", "client": ("10.0.0.1", 1), "headers": raw}))
+
+    through_vercel = {"cf_connecting_ip": "198.51.100.7", "x_forwarded_for": "192.0.2.1, 198.51.100.7"}
+    assert seen(**through_vercel, x_proxy_secret="") == "198.51.100.7"  # no secret is set
+    monkeypatch.setattr(config, "PROXY_SECRET", "s3cret")
+    assert seen(**through_vercel, x_proxy_secret="s3cret") == "192.0.2.1"
+    assert seen(**through_vercel, x_proxy_secret="wrong") == seen(**through_vercel) == "198.51.100.7"
+    assert seen(cf_connecting_ip="2001:db8::1") == seen(cf_connecting_ip="2001:db8::2") != seen(cf_connecting_ip="2001:db8:0:1::1")
+    assert seen(x_forwarded_for="192.0.2.1") == "10.0.0.1"
+
+
+def test_other_sites_cannot_frame_the_page(public):
+    assert browser().get("/").headers["X-Frame-Options"] == "DENY"
 
 
 def test_unused_projects_make_room_for_new_ones(public, monkeypatch):
