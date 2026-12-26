@@ -473,7 +473,7 @@ function renderParts(text) {
   if (!lines.length) return
   $('parts').replaceChildren(...lines.map(([, name, about]) => {
     const land = flatLands().find(l => l.folder === name) ?? flatLands().find(l => l.folder && (l.folder.startsWith(name + '/') || name.startsWith(l.folder + '/')))
-    const item = el('li', '', {}, el('h3', name === 'top level' ? 'Main folder' : name.split('/').pop(), { title: name }), el('p', about.replace(/[`*]/g, '')))
+    const item = el('li', '', {}, el('h3', name === 'top level' ? 'Main folder' : name.split('/').pop(), { title: name }), el('p', about.replace(/[`*]/g, '').replace(/^./, c => c.toUpperCase())))
     item.style.setProperty('--land', land ? `var(--${map.landOf(land.country)})` : 'var(--line)')
     return item
   }))
