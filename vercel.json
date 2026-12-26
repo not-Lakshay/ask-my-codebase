@@ -3,5 +3,12 @@
   "framework": null,
   "installCommand": "",
   "buildCommand": "",
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "destination": "https://codebase-intelligence-ch5t.onrender.com",
+      "permanent": false
+    }
+  ]
 }
