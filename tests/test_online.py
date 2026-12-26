@@ -80,7 +80,7 @@ def test_daily_limits_hold_for_one_visitor_and_for_everyone(public, monkeypatch)
     run_jobs()
     repo_id = ann.get("/api/repos").json()[0]["id"]
     ask = lambda mode: ann.post("/api/ask", json={"repo_id": repo_id, "question": "Is it saved?", "mode": mode}).status_code
-    assert [ask("agent"), ask("rag")] == [200, 429]
+    assert [ask("agent"), ask("agent"), ask("rag")] == [200, 200, 429]  # asking again costs nothing
 
 
 def test_unused_projects_make_room_for_new_ones(public, monkeypatch):

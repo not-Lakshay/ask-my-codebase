@@ -8,7 +8,11 @@ const S = 0.1 // layout units to world units
 const GROUND = 1.7 // height of the grass, where buildings stand
 const STEP_DELAY = 260 // ms between one step of a change spreading and the next
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)')
-const DARK = matchMedia('(prefers-color-scheme: dark)')
+const LIGHT = { // how each theme is lit: sky and its reflection, sun and its height, how dark shadows on water are, lit windows
+  day: { sky: '#ffffff', ground: '#d9ccc0', fill: 2, sun: '#fff1d6', strength: 2.1, height: 1.25, shade: .16, lamps: 0 },
+  sunset: { sky: '#fff0e0', ground: '#ffb48a', fill: 1.75, sun: '#ffd79a', strength: 2.5, height: .72, shade: .2, lamps: .75 },
+  night: { sky: '#cdd6ff', ground: '#4a5480', fill: 1.7, sun: '#e3e6ff', strength: 1.9, height: 1.25, shade: .3, lamps: 1 },
+}
 const easeOut = t => 1 - (1 - t) ** 4
 const easeInOut = t => t < .5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2
 const clamp01 = t => Math.min(Math.max(t, 0), 1)
@@ -32,6 +36,8 @@ export class World extends DependencyMap {
     this.time = { value: 0 }
     this.night = { value: 0 }
     this.glint = { value: new T.Color() }
+    this.glow = { value: new T.Color() }
+    this.size = { value: new T.Vector2(1, 1) }
     this.flow = { value: 0 }
     this.grow = 1
     this.awakeUntil = 0
@@ -51,7 +57,7 @@ export class World extends DependencyMap {
     this.controls.addEventListener('start', () => { this.userMoved = true; this.flight = null })
     this.buildSea()
     this.paint()
-    DARK.addEventListener('change', () => { this.colors = null; this.paint(); if (this.world) this.build(false) })
+    document.addEventListener('themechange', () => { this.colors = null; this.paint(); if (this.world) this.build(false) })
     new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.wake() }).observe(this.canvas)
     document.addEventListener('visibilitychange', () => this.wake())
     addEventListener('pointermove', e => { this.pointer.set(e.clientX / innerWidth - .5, e.clientY / innerHeight - .5) }, { passive: true })
@@ -80,34 +86,37 @@ export class World extends DependencyMap {
   // ---- Colors and light ----
 
   paint() {
-    const names = ['sea', 'shore', 'sand', 'muted', 'road', 'town', 'ink', 'paper', 'focus', 'heat', 'cycle', ...Array.from({ length: 8 }, (_, i) => 'land' + i)]
+    const names = ['sea', 'sky', 'shore', 'sand', 'muted', 'road', 'town', 'ink', 'paper', 'focus', 'heat', 'cycle', ...Array.from({ length: 8 }, (_, i) => 'land' + i)]
     this.css = Object.fromEntries(names.map(n => [n, this.color(n)]))
     this.colors = Object.fromEntries(names.map(n => [n, new T.Color(this.css[n])]))
-    const c = this.colors, night = DARK.matches
-    this.night.value = night ? 1 : 0
-    this.scene.background = c.sea
-    this.scene.fog = new T.Fog(c.sea, 200, 600)
-    this.sky.color.set(night ? '#cdd6ff' : '#ffffff')
-    this.sky.groundColor.set(night ? '#4a5480' : '#d9ccc0')
-    this.sky.intensity = night ? 1.7 : 2
-    this.sun.color.set(night ? '#e3e6ff' : '#fff1d6')
-    this.sun.intensity = night ? 1.9 : 2.1
+    const c = this.colors, light = this.light = LIGHT[document.documentElement.dataset.theme] ?? LIGHT.day
+    this.night.value = light.lamps
+    this.scene.background = c.sky
+    this.scene.fog = new T.Fog(c.sky, 200, 600)
+    this.sky.color.set(light.sky)
+    this.sky.groundColor.set(light.ground)
+    this.sky.intensity = light.fill
+    this.sun.color.set(light.sun)
+    this.sun.intensity = light.strength
     this.sea.material.color.copy(c.sea)
     this.glint.value.copy(c.shore)
-    this.seaShade.material.opacity = night ? .3 : .16
+    this.glow.value.copy(c.sky)
+    this.seaShade.material.opacity = light.shade
   }
 
   buildSea() {
     const material = new T.MeshBasicMaterial()
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { uTime: this.time, uGlint: this.glint })
+      Object.assign(shader.uniforms, { uTime: this.time, uGlint: this.glint, uGlow: this.glow, uSize: this.size })
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position.xy;')
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea; uniform float uTime; uniform vec3 uGlint;')
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSea; uniform float uTime; uniform vec3 uGlint, uGlow; uniform vec2 uSize;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           float swell = sin(vSea.x * .55 + sin(vSea.y * .4 + uTime * .5) * 1.7) * sin(vSea.y * 1.5 + sin(vSea.x * .21) * 2. + uTime * .7);
           float blur = fwidth(swell) * 1.2;
-          diffuseColor.rgb = mix(diffuseColor.rgb, uGlint, smoothstep(.94 - blur, .98 + blur, swell) * .3 * (1. - clamp(blur * 2.5, 0., 1.)));`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, uGlint, smoothstep(.94 - blur, .98 + blur, swell) * .4 * (1. - clamp(blur * 2.5, 0., 1.)));
+          vec2 at = gl_FragCoord.xy / uSize; // the sky shines on the water, strongest at the top right
+          diffuseColor.rgb = mix(diffuseColor.rgb, uGlow, smoothstep(1.25, .1, distance(at * vec2(1., .9), vec2(.85, 1.))) * .9);`)
     }
     this.sea = new T.Mesh(new T.CircleGeometry(1400, 48), material)
     this.seaShade = new T.Mesh(new T.CircleGeometry(300, 32), new T.ShadowMaterial())
@@ -257,7 +266,7 @@ export class World extends DependencyMap {
 
   placeSun() {
     const r = Math.min(this.radius * 1.05, 190), shadow = this.sun.shadow.camera
-    this.sun.position.set(-r * .75, r * 1.25, r * .55)
+    this.sun.position.set(-r * .95, r * this.light.height, r * .6)
     Object.assign(shadow, { left: -r, right: r, top: r, bottom: -r, near: 1, far: r * 4 })
     shadow.updateProjectionMatrix()
   }
@@ -330,6 +339,7 @@ export class World extends DependencyMap {
     if (!w || !h) return
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.sharpness ?? 2))
     this.renderer.setSize(w, h, false)
+    this.renderer.getDrawingBufferSize(this.size.value)
     this.labels.width = w * devicePixelRatio
     this.labels.height = h * devicePixelRatio
     this.camera.aspect = w / h
@@ -346,7 +356,7 @@ export class World extends DependencyMap {
     if (!this.world || !this.nodes.length || !move) return
     const angle = this.idle ? .78 : .74, spin = this.idle ? this.spin ??= .5 : .35 // radians from straight up, and around
     const way = new T.Vector3(Math.sin(angle) * Math.sin(spin), Math.cos(angle), Math.sin(angle) * Math.cos(spin))
-    const eye = camera.clone(), roomX = (w - left - (this.idle ? 20 : 40)) / w, roomY = (h - top - bottom - (this.idle ? 30 : 60)) / h, p = new T.Vector3()
+    const eye = camera.clone(), roomX = (w - left - (this.idle ? 20 : 40)) / w, roomY = (h - top - bottom - (this.idle || h < 320 ? 20 : 60)) / h, p = new T.Vector3()
     eye.clearViewOffset()
     let near = 12, far = 900
     for (let i = 0; i < 22; i++) {
@@ -486,7 +496,7 @@ export class World extends DependencyMap {
     }
     const near = hovered && new Set([hovered, ...this.links.flatMap(l => l.source === hovered ? [l.target] : l.target === hovered ? [l.source] : [])])
     const rank = n => (n === hovered ? 1e6 : 0) + (marks?.has(n.path) ? 1e4 * marks.get(n.path).strength + (marks.get(n.path).color === 'focus' ? 1e5 : 0) : 0) + n.radius
-    const pinned = new Set(this.pinned.nodes), limit = this.idle ? 7 : 38
+    const pinned = new Set(this.pinned.nodes), limit = this.idle ? 7 : this.quiet ? 0 : 38
     for (const n of this.nodes.toSorted((a, b) => rank(b) - rank(a))) {
       if (placed.length >= limit) break
       if (near ? !near.has(n) : marks && !marks.has(n.path)) continue
@@ -496,7 +506,7 @@ export class World extends DependencyMap {
       const m = marks?.get(n.path), strong = n === hovered || m?.color === 'focus'
       write(n === hovered ? n.path : n.label, x, y - 4, strong ? 14 : 12.5, strong ? 700 : 600, strong ? this.css.paper : this.css.ink, strong ? (m ? this.css[m.color] : this.css.ink) : this.css.paper)
     }
-    if (this.lands.length > 1 && !this.idle) for (const { name, towns } of this.lands) { // at sea, as near to the viewer as there is open water
+    if (this.lands.length > 1 && !this.idle && h > 320) for (const { name, towns } of this.lands) { // at sea, as near to the viewer as there is open water
       const eye = Math.atan2(this.camera.position.x - this.controls.target.x, this.camera.position.z - this.controls.target.z)
       for (const turn of [0, .6, -.6, 1.2, -1.2, 2, -2, 3.14]) {
         const dx = Math.sin(eye + turn), dz = Math.cos(eye + turn), tip = towns.reduce((a, b) => b.wx * dx + b.wz * dz > a.wx * dx + a.wz * dz ? b : a)

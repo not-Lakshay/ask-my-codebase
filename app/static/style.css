@@ -1,43 +1,110 @@
-/* A miniature world: the page is sea by day or by night, folders are islands, files are buildings. */
+/* A miniature world: the page is sea at sunset, by day or by night, folders are islands, files are buildings. */
 @font-face { font-family: "Mona Sans"; src: url(fonts/mona-sans.woff2) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap; }
 :root {
-  color-scheme: light dark;
-  --sea: light-dark(#3fc4cf, #0e2340);
-  --shore: light-dark(#8fe6e4, #2c5288);
-  --sand: light-dark(#ffe6ad, #55638a);
-  --paper: light-dark(#fff, #142845);
-  --sunken: light-dark(#e6f5f6, #0b1a30);
-  --line: light-dark(#bfe0e3, #2d456b);
-  --ink: light-dark(#05303b, #eef4ff);
-  --dim: light-dark(#3d6570, #a9bbd9);
-  --town: light-dark(#fffaf0, #aebbdc);
-  --outline: light-dark(#05303b, #07152a);
-  --road: light-dark(#05303b, #dfe9ff);
-  --muted: light-dark(#d5e6e4, #2f4468);
-  --land0: light-dark(#ffcb3d, #c9962b);
-  --land1: light-dark(#ff8461, #c95f48);
-  --land2: light-dark(#7ed069, #4a9e5c);
-  --land3: light-dark(#ff94bb, #bf5d8b);
-  --land4: light-dark(#a996fb, #7c69d6);
-  --land5: light-dark(#4dd2a4, #2b9682);
-  --land6: light-dark(#ffa857, #c27d3a);
-  --land7: light-dark(#7eb2ff, #4d7ad0);
-  /* What you asked about, what a change reaches, and circular imports. */
-  --focus: light-dark(#0b3fd6, #8fbaff);
-  --heat: light-dark(#d9250a, #ff7350);
-  --cycle: light-dark(#8a0f6e, #ff8fe0);
-  --button: light-dark(#05303b, #ffcb3d);
-  --on-button: light-dark(#fff, #0b1a30);
+  /* focus: what you asked about. heat: what a change reaches. cycle: circular imports. */
   --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
   --ease-out: cubic-bezier(.23, 1, .32, 1);
-  --lift: 0 1px 2px light-dark(#05303b1f, #0004), 0 14px 34px -10px light-dark(#05303b52, #000a);
+  --lift: 0 1px 2px var(--lift-a), 0 14px 34px -10px var(--lift-b);
+}
+[data-theme=sunset] {
+  color-scheme: light;
+  --sky: #ff8d5c;
+  --sea: #ffc13b;
+  --shore: #ffe083;
+  --sand: #fff3cf;
+  --paper: #ffffff;
+  --sunken: #fff1de;
+  --line: #f3d5b5;
+  --ink: #38130f;
+  --dim: #7b4a3c;
+  --town: #fffaf0;
+  --outline: #38130f;
+  --road: #5a2013;
+  --muted: #f6dcbb;
+  --land0: #17a398;
+  --land1: #6f7ff7;
+  --land2: #4bb85f;
+  --land3: #ff7fae;
+  --land4: #8d6cf0;
+  --land5: #a4cf3f;
+  --land6: #fff1cf;
+  --land7: #35bccb;
+  --focus: #1c3fd4;
+  --heat: #d11a2a;
+  --cycle: #8a0f6e;
+  --button: #0b6e69;
+  --on-button: #ffffff;
+  --lift-a: #5a201322;
+  --lift-b: #5a20134d;
+}
+[data-theme=day] {
+  color-scheme: light;
+  --sea: #35bfd0;
+  --shore: #8de8e6;
+  --sand: #ffe6ad;
+  --paper: #fff;
+  --sunken: #e6f5f6;
+  --line: #bfe0e3;
+  --ink: #05303b;
+  --dim: #3d6570;
+  --town: #fffaf0;
+  --outline: #05303b;
+  --road: #05303b;
+  --muted: #d5e6e4;
+  --land0: #ffcb3d;
+  --land1: #8494ff;
+  --land2: #7ed069;
+  --land3: #ff94bb;
+  --land4: #a996fb;
+  --land5: #4dd2a4;
+  --land6: #ffa857;
+  --land7: #7eb2ff;
+  --focus: #0b3fd6;
+  --heat: #d9250a;
+  --cycle: #8a0f6e;
+  --button: #05303b;
+  --on-button: #ffffff;
+  --sky: #c9f5e4;
+  --lift-a: #05303b1f;
+  --lift-b: #05303b52;
+}
+[data-theme=night] {
+  color-scheme: dark;
+  --sea: #101f4d;
+  --shore: #2f5aa6;
+  --sand: #6b78a8;
+  --paper: #17265a;
+  --sunken: #0d1840;
+  --line: #33478a;
+  --ink: #eef4ff;
+  --dim: #b4c2ea;
+  --town: #aebbdc;
+  --outline: #07152a;
+  --road: #dfe9ff;
+  --muted: #2f4468;
+  --land0: #c9962b;
+  --land1: #5f78d8;
+  --land2: #4a9e5c;
+  --land3: #bf5d8b;
+  --land4: #7c69d6;
+  --land5: #2b9682;
+  --land6: #c27d3a;
+  --land7: #4d7ad0;
+  --focus: #8fbaff;
+  --heat: #ff7350;
+  --cycle: #ff8fe0;
+  --button: #ffcb3d;
+  --on-button: #0b1a30;
+  --sky: #1a6d75;
+  --lift-a: #0004;
+  --lift-b: #000a;
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 .sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-::selection { background: var(--land0); color: #05303b; }
+::selection { background: var(--focus); color: var(--paper); }
 html { scrollbar-color: var(--dim) var(--sea); }
-body { margin: 0; background: var(--sea); color: var(--ink); font: 16px/1.5 "Mona Sans", system-ui, sans-serif; accent-color: var(--focus); }
+body { margin: 0; background: linear-gradient(200deg, var(--sky), var(--sea) 75%) fixed var(--sea); color: var(--ink); font: 16px/1.5 "Mona Sans", system-ui, sans-serif; accent-color: var(--focus); }
 body[data-view=home] #work, body[data-view=work] #home { display: none; }
 h1, h2, h3, p, ul, ol, fieldset { margin: 0; padding: 0; border: 0; }
 ul, ol { list-style: none; }
@@ -119,11 +186,27 @@ progress::-moz-progress-bar { background: var(--focus); }
 #dropping { position: fixed; inset: 12px; z-index: 9; display: grid; place-content: center; border: 4px dashed var(--ink); border-radius: 28px; background: color-mix(in srgb, var(--sea) 88%, transparent); font-size: clamp(32px, 5vw, 64px); font-weight: 850; font-stretch: 118%; letter-spacing: -.03em; pointer-events: none; opacity: 0; transition: opacity .15s; }
 .dropping #dropping { opacity: 1; }
 
+#how ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 28px clamp(28px, 4vw, 64px); counter-reset: step; }
+#how li { counter-increment: step; display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; align-content: start; }
+#how li::before { content: counter(step); grid-row: span 2; font-size: 56px; line-height: .9; font-weight: 850; font-stretch: 118%; color: var(--land1); }
+#how li:nth-child(2)::before { color: var(--land0); }
+#how li:nth-child(3)::before { color: var(--land4); }
+#how h3 { font-size: 20px; line-height: 1.2; font-weight: 750; }
+#how p { color: var(--dim); max-width: 36ch; }
+#themes { position: absolute; z-index: 5; top: clamp(16px, 2.6vw, 34px); right: clamp(18px, 3vw, 44px); background: var(--paper); border-radius: 99px; padding: 5px; box-shadow: var(--lift); gap: 2px; }
+#themes label { display: block; }
+#themes span { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 3px solid var(--paper); box-shadow: none; }
+#themes [value=sunset] + span { background: linear-gradient(#ff8d5c, #ffc13b); }
+#themes [value=day] + span { background: linear-gradient(#c9f5e4, #35bfd0); }
+#themes [value=night] + span { background: linear-gradient(#1f7f86, #101f4d); }
+#themes :checked + span { box-shadow: 0 0 0 2px var(--ink); }
+body[data-view=work] #themes { position: fixed; top: auto; bottom: 16px; right: 16px; }
+
 /* ---- One project ---- */
 #work { position: relative; height: 100dvh; overflow: hidden; pointer-events: none; }
 #work :is(#panel, #code, .chip) { pointer-events: auto; }
 #stage { position: absolute; inset: 0; }
-#panel { position: absolute; left: 16px; top: 16px; width: 408px; max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--paper); border-radius: 24px; padding: 0 22px 22px; box-shadow: var(--lift); }
+#panel { position: absolute; left: 16px; top: 16px; width: 408px; transition: width .45s var(--ease-out); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--paper); border-radius: 24px; padding: 0 22px 22px; box-shadow: var(--lift); }
 #panel, #code-body { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #title { padding-top: 20px; }
 #back { font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
@@ -133,6 +216,41 @@ progress::-moz-progress-bar { background: var(--focus); }
 .tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 6px; margin: 0 -22px; padding: 16px 22px; background: var(--paper); }
 .tabs button { flex: 1; background: var(--sunken); color: var(--dim); }
 .tabs button[aria-selected=true] { background: var(--button); color: var(--on-button); }
+
+body[data-level=beginner] .dev { display: none !important; }
+#levels { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 14px; }
+#levels legend { grid-column: 1 / -1; float: left; font-size: 14px; color: var(--dim); padding: 0 0 6px; width: calc(100% + 6px); background: var(--paper); margin: -4px -3px 3px; }
+#levels label { text-align: center; }
+#levels span { padding-inline: 4px; }
+
+/* The summary comes first, so it gets room to be read. The map waits beside it. */
+.reading #panel { width: min(52vw, 720px); padding: 8px 40px 36px; }
+.reading .tabs { margin: 0 -40px; padding-inline: 40px; }
+.reading #name { font-size: clamp(34px, 3.4vw, 50px); }
+.reading :is(#legend, #controls) { display: none; }
+#summary-view h2, #asked { font-size: 24px; line-height: 1.15; font-weight: 800; font-stretch: 112%; letter-spacing: -.02em; margin: 26px 0 10px; }
+#summary-view h2:first-child { margin-top: 10px; }
+.prose { font-size: 17px; line-height: 1.6; max-width: 66ch; }
+#asked { font-size: 22px; margin-top: 24px; }
+#parts { display: grid; gap: 8px; }
+#parts li { display: grid; grid-template-columns: 26px 1fr; gap: 0 14px; padding: 14px 16px; border-radius: 16px; background: var(--sunken); }
+/* The same island color as on the map. */
+#parts li::before { content: ""; grid-row: span 2; width: 26px; height: 20px; margin-top: 3px; border-radius: 48% 52% 42% 58% / 55% 45% 55% 45%; background: var(--land); box-shadow: 0 4px 0 color-mix(in srgb, var(--land) 70%, #000); }
+#parts h3 { font-size: 17px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+#parts p { color: var(--dim); line-height: 1.5; }
+#parts li:not(.waiting), #deeper button { transition: opacity .3s, transform .3s var(--ease-out); }
+@starting-style { #parts li:not(.waiting) { opacity: .4; } }
+.waiting { min-height: 64px; border-radius: 16px; background: linear-gradient(100deg, var(--sunken) 30%, var(--line) 50%, var(--sunken) 70%) 0 0 / 300% 100%; animation: wait 1.6s linear infinite; }
+#parts .waiting::before { display: none; }
+@keyframes wait { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+#summary-status { margin-top: 14px; font-size: 15px; color: var(--dim); }
+#summary-status:empty { display: none; }
+.next { margin-top: 26px; }
+.next button { font-size: 17px; padding: 14px 24px; border-radius: 14px; }
+#deeper { margin-top: 18px; gap: 8px; }
+#impact .wide { width: 100%; margin: 12px 0; }
+.names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.names button { font-size: 14px; padding: 6px 10px; }
 
 #ask .row { margin-top: 10px; }
 #ask .row > button { margin-left: auto; }
@@ -196,7 +314,7 @@ summary { padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
 #code pre { margin: 0; line-height: 20px; }
 #code-numbers { position: sticky; left: 0; padding: 0 12px 0 22px; text-align: right; color: var(--dim); background: var(--paper); user-select: none; }
 #code-text { position: relative; padding: 0 20px 0 8px; tab-size: 4; min-width: max-content; }
-#code-mark { position: absolute; left: 0; width: 100%; min-width: max-content; background: color-mix(in srgb, var(--land0) 40%, transparent); }
+#code-mark { position: absolute; left: 0; width: 100%; min-width: max-content; background: color-mix(in srgb, var(--sea) 34%, transparent); }
 
 /* The first view: the words rise as one wave while the islands grow behind them. */
 @media (prefers-reduced-motion: no-preference) {
@@ -221,7 +339,13 @@ summary { padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
   #stage { position: relative; height: 54dvh; }
   body[data-view=work] #world { position: absolute; inset: 0 0 auto; height: 54dvh; }
   #panel { position: relative; left: 0; top: 0; width: auto; max-height: none; min-height: 46dvh; border-radius: 26px 26px 0 0; }
-  .tabs { position: static; }
+  .tabs, .reading .tabs { position: static; margin: 0 -22px; padding-inline: 22px; }
+  .reading #panel { width: auto; padding: 0 22px 28px; }
+  .reading #stage, body[data-view=work].reading #world { height: 30dvh; }
+  #themes { top: 12px; right: 14px; }
+  body[data-view=work] #themes { display: none; }
+  .next { flex-wrap: wrap; }
+  .next button { flex: 1; }
   #controls { top: 10px; right: 10px; left: 10px; }
   .chip { padding: 8px 12px; font-size: 14px; }
   #legend { left: 10px; right: 10px; bottom: 34px; font-size: 13px; width: auto; }

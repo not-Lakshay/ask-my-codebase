@@ -1,15 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="sunset">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codebase Intelligence</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%239fd0dc'/><circle cx='12' cy='12' r='8' fill='%23f7d774'/><circle cx='21' cy='21' r='8' fill='%23f5a98b'/><path d='M12 12 21 21' stroke='%2314313d' stroke-width='2'/><circle cx='12' cy='12' r='3' fill='%23fff' stroke='%2314313d' stroke-width='2'/><circle cx='21' cy='21' r='3' fill='%23fff' stroke='%2314313d' stroke-width='2'/></svg>">
 <link rel="preload" href="fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
-<meta name="description" content="See any codebase as a world you can explore: map its files, ask it questions, and see what a change would affect.">
-<meta name="theme-color" content="#3fc4cf" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e2340" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="style.css?v=2">
+<meta name="description" content="Understand any code project: a plain summary first, then a map to explore, then answers to your questions. For beginners and developers.">
+<script>try { if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme } catch {}</script>
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body data-view="home">
 
@@ -18,12 +17,19 @@
   <canvas id="flat" aria-label="Flat map of files and what they depend on. Use the Impact search to explore it by keyboard." hidden></canvas>
 </div>
 
+<fieldset id="themes">
+  <legend class="sr">Colors</legend>
+  <label title="Sunset"><input type="radio" name="theme" value="sunset"><span></span><b class="sr">Sunset</b></label>
+  <label title="Day"><input type="radio" name="theme" value="day"><span></span><b class="sr">Day</b></label>
+  <label title="Night"><input type="radio" name="theme" value="night"><span></span><b class="sr">Night</b></label>
+</fieldset>
+
 <main id="home">
   <section id="hero">
     <p id="brand">Codebase Intelligence</p>
     <div id="intro">
-      <h1>See any codebase as a world you can explore</h1>
-      <p id="lead">Get a map of its files, ask it questions, and see what a change would affect.</p>
+      <h1>Understand any code, even if you can’t write it</h1>
+      <p id="lead">Add a project and get a simple summary, a map to explore, and answers to your questions. Developers can switch to full detail.</p>
       <p id="note" hidden></p>
       <div id="adding">
         <form id="add">
@@ -47,12 +53,20 @@
     </div>
   </section>
   <div id="shelf">
+    <section id="how" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol>
+        <li><h3>Read the summary</h3><p>What the project is, and what each part of it does, in words you choose: simple or technical.</p></li>
+        <li><h3>Explore the map</h3><p>Every file is a building. Click one to hear what it does and what else needs it.</p></li>
+        <li><h3>Ask anything</h3><p>Type a question as you would ask a friend. The answer shows where in the code it comes from.</p></li>
+      </ol>
+    </section>
     <section id="projects" aria-labelledby="projects-title">
       <h2 id="projects-title">Your projects</h2>
       <ul id="cards" class="cards"></ul>
     </section>
     <section id="samples" aria-labelledby="samples-title">
-      <h2 id="samples-title">Start with a well-known one</h2>
+      <h2 id="samples-title">No project? Try a famous one</h2>
       <ul id="tries" class="cards"></ul>
     </section>
   </div>
@@ -62,7 +76,7 @@
 <main id="work">
   <section id="stage" aria-label="Dependency map">
     <div id="controls">
-      <label class="chip"><input type="checkbox" id="show-tests"> Tests and examples</label>
+      <label class="chip dev"><input type="checkbox" id="show-tests"> Tests and examples</label>
       <button id="cycles" class="chip" aria-pressed="false" hidden></button>
       <button id="shape" class="chip" hidden>Flat map</button>
       <button id="fit" class="chip">Fit</button>
@@ -77,46 +91,67 @@
       <h1 id="name"></h1>
       <p id="size" class="dim"></p>
     </div>
+    <fieldset id="levels">
+      <legend>Explain it for someone who is</legend>
+      <label><input type="radio" name="level" value="beginner"><span>New to code</span></label>
+      <label><input type="radio" name="level" value="learner"><span>Learning</span></label>
+      <label><input type="radio" name="level" value="developer"><span>A developer</span></label>
+    </fieldset>
     <div class="tabs" role="tablist">
-      <button role="tab" id="tab-ask" aria-controls="ask-view" aria-selected="true">Ask</button>
-      <button role="tab" id="tab-impact" aria-controls="impact-view" aria-selected="false" tabindex="-1">Impact</button>
+      <button role="tab" id="tab-summary" aria-controls="summary-view" aria-selected="true">Summary</button>
+      <button role="tab" id="tab-impact" aria-controls="impact-view" aria-selected="false" tabindex="-1">Map</button>
+      <button role="tab" id="tab-ask" aria-controls="ask-view" aria-selected="false" tabindex="-1">Ask</button>
     </div>
 
-    <div id="ask-view" role="tabpanel" aria-labelledby="tab-ask">
-      <form id="ask">
-        <input id="question" aria-label="Question" placeholder="Ask about this code" minlength="3" maxlength="1000" autocomplete="off" required>
-        <div class="row">
-          <fieldset>
-            <legend class="sr">How to answer</legend>
-            <label><input type="radio" name="mode" value="rag" checked><span>Quick</span></label>
-            <label><input type="radio" name="mode" value="agent"><span>Agent</span></label>
-          </fieldset>
-          <span class="dim" id="mode-help">One search, then an answer</span>
-          <button>Ask</button>
-        </div>
-      </form>
-      <div id="examples"></div>
-      <p id="status" role="status"></p>
-      <ol id="steps"></ol>
-      <div id="answer"></div>
-      <div id="sources"></div>
+    <div id="summary-view" role="tabpanel" aria-labelledby="tab-summary">
+      <h2>What is it?</h2>
+      <div id="about" class="prose" aria-live="polite"></div>
+      <h2>What does each part do?</h2>
+      <ul id="parts" aria-live="polite"></ul>
+      <p id="summary-status" role="status"></p>
+      <div class="row next">
+        <button type="button" id="to-map">Explore the map</button>
+        <button type="button" id="to-ask" class="plain">Ask a question</button>
+      </div>
     </div>
 
     <div id="impact-view" role="tabpanel" aria-labelledby="tab-impact" hidden>
-      <input id="find" type="search" aria-label="Find a file, function or class" placeholder="Find a file, function or class" autocomplete="off">
+      <input id="find" type="search" aria-label="Find a file, function or class" placeholder="Find a file by name" autocomplete="off">
       <ul id="matches"></ul>
       <div id="impact"></div>
     </div>
-    <p id="stats" class="dim"></p>
+
+    <div id="ask-view" role="tabpanel" aria-labelledby="tab-ask" hidden>
+      <form id="ask">
+        <input id="question" aria-label="Question" placeholder="Ask anything about this project" minlength="3" maxlength="1000" autocomplete="off" required>
+        <div class="row">
+          <fieldset class="dev">
+            <legend class="sr">How to answer</legend>
+            <label><input type="radio" name="mode" value="rag" checked><span>Quick</span></label>
+            <label><input type="radio" name="mode" value="agent"><span>Thorough</span></label>
+          </fieldset>
+          <span class="dim dev" id="mode-help">One search, then an answer</span>
+          <button>Ask</button>
+        </div>
+      </form>
+      <h2 id="asked" hidden></h2>
+      <p id="status" role="status"></p>
+      <ol id="steps"></ol>
+      <div id="answer" class="prose"></div>
+      <div id="deeper" class="row" hidden></div>
+      <div id="sources"></div>
+      <div id="examples"></div>
+      <p id="stats" class="dim dev"></p>
+    </div>
   </section>
 
   <aside id="code" aria-labelledby="code-title" hidden>
-    <div class="row"><h2 id="code-title" class="path"></h2><a id="code-link" target="_blank" rel="noopener">GitHub</a><button id="code-close" class="plain">Close</button></div>
+    <div class="row"><h2 id="code-title" class="path"></h2><a id="code-link" target="_blank" rel="noopener">GitHub</a><button id="code-explain" class="plain">Explain this file</button><button id="code-close" class="plain">Close</button></div>
     <div id="code-body" tabindex="0"><div id="code-mark"></div><pre id="code-numbers" aria-hidden="true"></pre><pre id="code-text"></pre></div>
   </aside>
 </main>
 
-<script src="map.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="map.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

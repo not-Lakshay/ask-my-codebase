@@ -1,7 +1,8 @@
 # Codebase Intelligence
 
-Point it at a GitHub repo, or upload a folder or .zip, then:
+Point it at a GitHub repo, or upload a folder or .zip. It explains the project first, to beginners and developers alike:
 
+- **Read** a summary: what the project is, and what each part of it does. Every explanation comes at three levels: new to code, learning, developer.
 - **Ask** questions in plain English and get answers that link to the exact lines they came from.
 - **See** how the files depend on each other as a small 3D world: folders are islands, files are buildings (taller when more files use them), dependencies are arcs. There is a flat map too, which is used when a device cannot show 3D.
 - **Check impact** before changing a file or function: everything that depends on it, with the line that proves it.

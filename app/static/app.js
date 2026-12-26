@@ -1,11 +1,15 @@
 const $ = id => document.getElementById(id)
-const EXAMPLES = ['What does this project do?', 'Where does the program start?', 'How are errors handled?']
+const SUMMARY = [0, 1] // the steps of the guided path that every project opens with
+const GUIDED = { 2: 'How does it work, step by step?', 3: 'Which files matter most, and why?', 4: 'How is it designed?' }
+const LEVELS = ['beginner', 'learner', 'developer']
+let level = LEVELS.includes(localStorage.level) ? localStorage.level : 'beginner'
 const TESTS = /(^|\/)(tests?|__tests__|examples?|benchmarks?|docs)\/|(^|\/)test_|[._](test|spec)\./
-const FLAT_LEGEND = 'Each town is a file, bigger when more files use it. Each country is a folder. Roads join files that use each other, dashed when inferred.'
-const WORLD_LEGEND = 'Each building is a file, taller when more files use it. Each island is a folder. Arcs join files that use each other, dashed when inferred. Drag to turn.'
+const FLAT_LEGEND = 'Each dot is a file, bigger when more files need it. Each colored area is a folder. Lines join files that work together, dashed when it is a guess.'
+const WORLD_LEGEND = 'Each building is a file, taller when more files need it. Each island is a folder. Lines join files that work together. Drag to turn, click a building to learn about it.'
 const STILL_MODE = matchMedia('(prefers-reduced-motion: reduce)')
 
-let repos = [], repo = null, graph = null, sources = [], rules
+let repos = [], repo = null, graph = null, rules
+window.sources = []
 const pick = path => path ? showImpact({ path }) : clearMarks()
 const flat = new DependencyMap($('flat'), pick)
 let map = flat, world = null, drawn = null // drawn: what the map shows, so that the other one can take over
@@ -64,6 +68,7 @@ async function loadRepos() {
   repos = await getJson('/api/repos')
   document.body.classList.toggle('has-projects', repos.length > 0)
   $('projects').hidden = !repos.length
+  $('how').hidden = repos.length > 0 && !window.DEMO
   showSamples()
   $('cards').replaceChildren(...repos.toReversed().map(r => {
     const card = cards.get(r.id) ?? makeCard(r)
@@ -178,30 +183,31 @@ async function show() {
 
 async function openRepo(next) {
   repo = next
-  resetAnswer(); $('code').hidden = true; $('examples').hidden = false; $('question').value = ''; $('find').value = ''; $('matches').replaceChildren()
+  resetAnswer(); $('code').hidden = true; $('question').value = ''; $('find').value = ''; $('matches').replaceChildren()
   $('name').textContent = nameOf(repo)
   $('size').textContent = ''
   if (window.DEMO) await openDemo(repo.id)
   const loaded = await getJson(`/api/repos/${next.id}/graph`)
   if (repo !== next) return // left again while it was loading
   graph = loaded
-  $('size').textContent = `${repo.files} files, ${graph.links.length} connections between them`
+  $('size').textContent = `${repo.files} files`
   $('show-tests').checked = graph.files.every(f => TESTS.test(f.path))
-  openTab('ask')
+  openTab('summary')
   drawGraph()
+  showSummary()
 }
 
 const withoutTests = files => files.filter(f => !TESTS.test(f.path))
 
 function showMostUsed() {
   const top = map.nodes.toSorted((a, b) => b.users - a.users).slice(0, 8).filter(n => n.users)
-  $('impact').replaceChildren(el('p', 'Click a file on the map, or search for a function, to see what depends on it.', { className: 'dim' }))
+  $('impact').replaceChildren(el('p', 'Click a building to learn what that file does and which others need it.'))
   if (!top.length) return
-  $('impact').append(el('h2', 'Files the rest relies on most'), ...top.map(n => {
+  $('impact').append(el('h2', 'The most important files'), el('p', 'Many other files need these to work.', { className: 'dim' }), ...top.map(n => {
     const bar = el('i')
     bar.style.setProperty('--land', `var(--${map.landOf(n.country)})`)
     bar.style.setProperty('--share', n.users / top[0].users * 100 + '%')
-    return el('button', '', { className: 'most', onclick: () => showImpact({ path: n.path }) }, el('span', n.label, { className: 'path' }), el('span', `${n.users} ${n.users === 1 ? 'file' : 'files'}`), bar)
+    return el('button', '', { className: 'most', onclick: () => showImpact({ path: n.path }) }, el('span', n.label, { className: 'path' }), el('span', `needed by ${n.users}`), bar)
   }))
 }
 
@@ -229,6 +235,8 @@ async function openCode(path, start = 1, end = start) {
   $('code').hidden = false
   $('code-title').textContent = path
   $('code-link').hidden = uploaded(repo)
+  $('code-explain').hidden = !!failed || !!window.DEMO
+  $('code-explain').onclick = () => explainFile(path)
   $('code-link').href = `${repo.url}/blob/${repo.commit}/${path.split('/').map(encodeURIComponent).join('/')}#L${start}-L${end}`
   $('code-text').textContent = failed ?? text
   $('code-numbers').textContent = Array.from({ length: lines }, (_, i) => i + 1).join('\n')
@@ -256,8 +264,8 @@ $('cycles').onclick = () => {
 // ---- Impact ----
 
 let latestImpact = 0
-async function showImpact({ path, symbol }) {
-  openTab('impact')
+async function showImpact({ path, symbol }, show = true) {
+  if (show) openTab('impact')
   $('matches').replaceChildren(); $('find').value = ''
   const mine = ++latestImpact, name = path ?? symbol.qualname
   let results
@@ -270,16 +278,18 @@ async function showImpact({ path, symbol }) {
   marks.set(path ?? symbol.path, { color: 'focus', strength: 1 })
   const drawn = new Set(map.nodes.map(n => n.path)), files = new Set(results.map(r => r.path))
   const hidden = [...files].filter(p => !drawn.has(p)).length
-  mark(marks, `Blue is ${name}. ` + (!files.size ? 'Nothing found depends on it.' : hidden === files.size ? 'Everything that depends on it is hidden.' : 'Red is what depends on it, paler with each step away.'))
+  mark(marks, `Blue is ${name.split('/').pop()}. ` + (!files.size ? 'No other file needs it.' : hidden === files.size ? 'The files that need it are hidden.' : 'Red files need it, paler when they need it through others.'))
   selected = { path, symbol }
 
-  const direct = results.filter(r => r.steps === 1).length, inferred = results.filter(r => !r.confirmed).length
+  const direct = results.filter(r => r.steps === 1).length, all = files.size, simple = level === 'beginner', inferred = results.filter(r => !r.confirmed).length
   const head = [el('h2', name.split('/').pop())]
+  if (path && !window.DEMO) head.push(el('button', 'What does this file do?', { className: 'wide', onclick: () => explainFile(path) }))
   if (symbol) head.push(codeLink(`${symbol.path}:${symbol.start_line}`, symbol.path, symbol.start_line, symbol.end_line))
   else head.push(codeLink('Read this file', path))
-  head.push(el('p', results.length ? `${direct} direct, ${results.length - direct} further away` : 'Nothing found that depends on this. Calls made through frameworks or dynamic code cannot be seen.'))
-  if (inferred) head.push(el('p', `${inferred} inferred: a method with this name is called there, but on a value of unknown type, so it may be a different one.`, { className: 'dim' }))
-  if (hidden) {
+  if (!results.length) head.push(el('p', simple ? 'No other file seems to need this one, so changing it is fairly safe.' : 'Nothing found that depends on this. Calls made through frameworks or dynamic code cannot be seen.'))
+  else head.push(el('p', simple || path ? `If somebody changes it, ${all} other ${all === 1 ? 'file' : 'files'} may need a check: ${direct} ${direct === 1 ? 'uses' : 'use'} it directly${results.length > direct ? `, and ${results.length - direct} need those` : ''}.` : `${direct} direct, ${results.length - direct} further away`))
+  if (inferred && !simple) head.push(el('p', `${inferred} inferred: a method with this name is called there, but on a value of unknown type, so it may be a different one.`, { className: 'dim' }))
+  if (hidden && !simple) {
     const note = el('p', `${hidden === files.size ? hidden === 1 ? 'The only' : `All ${hidden}` : `${hidden} of the ${files.size}`} ${files.size === 1 ? 'file that depends on this is' : 'files that depend on this are'} missing from the map. `, { className: 'dim' })
     if ($('show-tests').checked) note.append(`It draws only the ${MAX_FILES} most connected files.`)
     else note.append(el('button', 'Show tests and examples', { className: 'link', onclick: () => $('show-tests').click() }))
@@ -289,9 +299,13 @@ async function showImpact({ path, symbol }) {
 }
 
 function impactGroup(steps, group, strength, wholeFiles) {
-  const title = el('h3', steps === 1 ? `Uses it directly (${group.length})` : `${steps} steps away (${group.length})`)
+  const title = el('h3', steps === 1 ? level === 'beginner' ? `Need it directly (${group.length})` : `Uses it directly (${group.length})` : level === 'beginner' ? `Need it through ${steps - 1} other${steps > 2 ? 's' : ''} (${group.length})` : `${steps} steps away (${group.length})`)
   title.style.setProperty('--strength', strength)
   const how = r => wholeFiles ? (steps > 1 ? `uses ${r.uses}` : '') : `${r.symbol ?? 'File-level code'} uses ${r.uses}`
+  if (level === 'beginner') { // names are enough: each file once, without code
+    const names = [...new Set(group.map(r => r.path))]
+    return [title, el('p', '', { className: 'names' }, ...names.slice(0, 24).map(p => el('button', p.split('/').pop(), { className: 'plain', title: p, onclick: () => showImpact({ path: p }) })), names.length > 24 ? ` and ${names.length - 24} more` : '')]
+  }
   const list = el('ul'), row = r => el('li', '', {},
     codeLink(`${r.path}:${r.line}`, r.path, r.line),
     ...r.confirmed ? [] : [el('span', 'Inferred', { className: 'tag' })],
@@ -320,14 +334,16 @@ $('find').oninput = async () => {
 // ---- Ask ----
 
 function resetAnswer() {
-  sources = []
+  window.sources = []
   say('status', '')
+  $('asked').hidden = $('deeper').hidden = true
   for (const id of ['steps', 'answer', 'sources']) $(id).replaceChildren()
 }
 
 // Builds DOM nodes, never HTML strings: model output and repo code are untrusted.
-function renderAnswer(text) {
-  $('answer').replaceChildren(...text.split(/(```[\s\S]*?(?:```|$(?![\s\S]))|`[^`\n]+`|\*\*[^*\n]+\*\*|\[\d+(?:, ?\d+)*\]|^#+ .*$)/m).flatMap(part => {
+function renderAnswer(text, target = $('answer'), sources = window.sources) {
+  text = text.replace(/^[ \t]*[*-][ \t]+/gm, '• ')
+  target.replaceChildren(...text.split(/(```[\s\S]*?(?:```|$(?![\s\S]))|`[^`\n]+`|\*\*[^*\n]+\*\*|\[\d+(?:, ?\d+)*\]|^#+ .*$)/m).flatMap(part => {
     if (part.startsWith('```')) return el('pre', part.replace(/^```\w*\n?|\n?```$/g, ''))
     if (/^`.+`$/.test(part)) return el('code', part.slice(1, -1))
     if (/^\*\*.+\*\*$/.test(part)) return el('strong', part.slice(2, -2).replaceAll('`', ''))
@@ -346,11 +362,12 @@ function renderSources() {
     el('pre', s.content))))
 }
 
-function markCited(text) {
+function markCited(text, { path, step }) {
   const cited = [...text.matchAll(/\[(\d+(?:, ?\d+)*)\]/g)].flatMap(m => m[1].split(',')).map(n => sources[n - 1]?.path).filter(Boolean)
-  if (!cited.length) return say('status', 'This answer cites no code, so treat it as a guess.', true)
+  if (path && !cited.includes(path)) cited.push(path)
+  if (!cited.length) return step == null && say('status', level === 'beginner' ? 'The AI did not say where in the code this comes from, so it may be wrong.' : 'This answer cites no code, so treat it as a guess.', true)
   if (!cited.some(p => map.nodes.some(n => n.path === p))) return $('legend').textContent = 'The files cited in the answer are not on the map.'
-  mark(new Map(cited.map(p => [p, { color: 'focus', strength: 1 }])), 'Blue files are cited in the answer.')
+  mark(new Map(cited.map(p => [p, { color: 'focus', strength: 1 }])), level === 'beginner' ? 'The answer comes from the blue files.' : 'Blue files are cited in the answer.')
 }
 
 const STEPS = {
@@ -358,35 +375,127 @@ const STEPS = {
   find_usages: a => `Looked up what uses ${a.name}`, list_files: a => `Listed files matching "${a.text ?? ''}"`,
 }
 
-$('ask').onsubmit = async event => {
-  event.preventDefault()
-  const button = $('ask').querySelector('.row > button'), asked = repo
-  let text = ''
-  resetAnswer(); clearMarks()
-  $('examples').hidden = true
-  button.disabled = true; say('status', 'Searching the code…')
-  try {
-    const response = await api('/api/ask', { repo_id: repo.id, question: $('question').value, mode: $('ask').elements.mode.value })
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-    let buffer = '', finished = false
-    for (let r; !(r = await reader.read()).done;) {
-      if (repo !== asked) return reader.cancel() // switched to another project meanwhile
-      const lines = (buffer + r.value).split('\n')
-      buffer = lines.pop()
-      for (const e of lines.map(line => JSON.parse(line))) {
-        if (e.type === 'token') { text += e.text; renderAnswer(text); say('status', 'Answering…') }
-        if (e.type === 'step') { text = ''; renderAnswer(''); $('steps').append(el('li', STEPS[e.tool]?.(e.args) ?? e.tool)); say('status', 'Exploring…') }
-        if (e.type === 'sources') { sources = e.sources; renderSources() }
-        if (e.type === 'error') throw new Error(e.message)
-        if (e.type === 'done') { finished = true; say('status', `${window.DEMO ? 'Recorded answer, originally' : e.cached ? 'From cache' : 'Answered'} in ${(e.total_ms / 1000).toFixed(1)} s`) }
-      }
+// Sends one question and hands over each event as it arrives. Stops when another project is opened.
+async function stream(body, on) {
+  const asked = repo
+  const response = await api('/api/ask', { repo_id: repo.id, level, ...body })
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = '', finished = false
+  for (let r; !(r = await reader.read()).done;) {
+    if (repo !== asked) { reader.cancel(); return false }
+    const lines = (buffer + r.value).split('\n')
+    buffer = lines.pop()
+    for (const e of lines.map(line => JSON.parse(line))) {
+      if (e.type === 'error') throw new Error(e.message)
+      if (e.type === 'done') finished = true
+      on(e)
     }
-    if (!finished) throw new Error('The connection dropped before the answer finished.')
-    markCited(text)
-  } catch (e) { say('status', e.message, true) }
-  finally { button.disabled = false }
+  }
+  if (!finished) throw new Error('The connection dropped before the answer finished.')
+  return true
+}
+
+let asking = 0, lastRun = null
+async function run(body, title, show = true) {
+  lastRun = [body, title, false]
+  const mine = ++asking, button = $('ask').querySelector('.row > button')
+  let text = ''
+  if (show) openTab('ask')
+  resetAnswer(); if (show) clearMarks()
+  $('asked').hidden = false; $('asked').textContent = title
+  $('panel').scrollTo({ top: 0 })
+  button.disabled = true; say('status', body.path ? 'Reading the file…' : 'Reading the code…')
+  try {
+    const complete = await stream(body, e => {
+      if (mine !== asking) return
+      if (e.type === 'token') { text += e.text; renderAnswer(text); say('status', 'Answering…') }
+      if (e.type === 'step') { text = ''; renderAnswer(''); $('steps').append(el('li', STEPS[e.tool]?.(e.args) ?? e.tool)); say('status', 'Exploring…') }
+      if (e.type === 'sources') { window.sources = e.sources; renderSources() }
+      if (e.type === 'done') say('status', level !== 'developer' ? '' : `${window.DEMO ? 'Recorded answer, originally' : e.cached ? 'From cache' : 'Answered'} in ${(e.total_ms / 1000).toFixed(1)} s`)
+    })
+    if (!complete || mine !== asking) return
+    if (show) markCited(text, body)
+    offerDepth(body, title)
+  } catch (e) { if (mine === asking) say('status', e.message, true) }
+  finally { if (mine === asking) button.disabled = false }
   loadStats()
 }
+
+const explainFile = path => { $('code').hidden = true; run({ path }, `What does ${path.split('/').pop()} do?`) }
+
+function offerDepth(body, title) { // the same question, one level simpler or deeper
+  const at = LEVELS.indexOf(level), again = to => () => { setLevel(LEVELS[to]); run(body, title) }
+  $('deeper').hidden = !!window.DEMO && !body.step
+  $('deeper').replaceChildren(
+    ...at > 0 ? [el('button', 'Explain it simpler', { className: 'plain', onclick: again(at - 1) })] : [],
+    ...at < 2 ? [el('button', 'Go deeper', { className: 'plain', onclick: again(at + 1) })] : [])
+}
+
+$('ask').onsubmit = event => {
+  event.preventDefault()
+  const question = $('question').value
+  run({ question, mode: level === 'beginner' ? 'rag' : $('ask').elements.mode.value }, question)
+}
+
+// ---- Summary: what every project opens with ----
+
+let latestSummary = 0
+async function showSummary() {
+  const mine = ++latestSummary
+  $('about').replaceChildren(el('p', '', { className: 'waiting' })); $('parts').replaceChildren(el('li', '', { className: 'waiting' }), el('li', '', { className: 'waiting' }))
+  say('summary-status', 'Reading the project to explain it…')
+  try {
+    for (const step of SUMMARY) {
+      let text = '', sources = []
+      const complete = await stream({ step }, e => {
+        if (mine !== latestSummary) return
+        if (e.type === 'sources') sources = e.sources
+        if (e.type !== 'token') return
+        text += e.text
+        // Beginners see no source numbers here, since they would only be noise.
+        if (step === 0) renderAnswer(level === 'beginner' ? withoutSources(text) : text, $('about'), sources)
+        else renderParts(withoutSources(text))
+      })
+      if (!complete || mine !== latestSummary) return
+    }
+    say('summary-status', '')
+  } catch (e) {
+    if (mine !== latestSummary) return
+    document.querySelectorAll('#summary-view .waiting').forEach(w => w.remove())
+    say('summary-status', `${e.message} You can still explore the map.`, true)
+  }
+}
+const withoutSources = text => text.replace(/\s*\[\d+(?:, ?\d+)*\]/g, '')
+
+// "* `src/app`: what it is for", one line for each part, shown with the color it has on the map.
+function renderParts(text) {
+  const lines = text.split('\n').map(line => line.match(/^\s*[*•-]\s+\W*([\w./ @-]+?)[`*]*\s*:\s*[`*]*\s*(.+)$/)).filter(Boolean)
+  if (!lines.length) return
+  $('parts').replaceChildren(...lines.map(([, name, about]) => {
+    const land = flatLands().find(l => l.folder === name) ?? flatLands().find(l => l.folder && (l.folder.startsWith(name + '/') || name.startsWith(l.folder + '/')))
+    const item = el('li', '', {}, el('h3', name === 'top level' ? 'Main folder' : name.split('/').pop(), { title: name }), el('p', about.replace(/[`*]/g, '')))
+    item.style.setProperty('--land', land ? `var(--${map.landOf(land.country)})` : 'var(--line)')
+    return item
+  }))
+}
+const flatLands = () => [...new Map(map.nodes.map(n => [n.country, n])).values()]
+
+$('to-map').onclick = () => openTab('impact')
+$('to-ask').onclick = () => { openTab('ask'); $('question').focus() }
+
+function setLevel(next) {
+  level = localStorage.level = next
+  document.body.dataset.level = next
+  document.querySelector(`#levels [value=${next}]`).checked = true
+}
+$('levels').onchange = event => {
+  setLevel(event.target.value)
+  if (!repo) return
+  showSummary()
+  if (selected) showImpact(selected, false)
+  if (!$('asked').hidden && lastRun) run(...lastRun)
+}
+setLevel(level)
 
 $('ask').onchange = () => $('mode-help').textContent = $('ask').elements.mode.value !== 'agent' ? 'One search, then an answer' : rules?.public ? 'Step by step, counts as 3' : 'Explores step by step'
 
@@ -397,21 +506,31 @@ async function loadStats() {
 
 // ---- Page ----
 
+$('themes').querySelector(`[value=${document.documentElement.dataset.theme}]`).checked = true
+$('themes').onchange = event => {
+  document.documentElement.dataset.theme = localStorage.theme = event.target.value
+  document.dispatchEvent(new Event('themechange'))
+}
+
+const TABS = ['summary', 'impact', 'ask']
 function openTab(name) {
-  for (const t of ['ask', 'impact']) {
+  const wide = name === 'summary', changed = wide !== document.body.classList.contains('reading')
+  document.body.classList.toggle('reading', wide)
+  for (const t of TABS) {
     $(`tab-${t}`).setAttribute('aria-selected', t === name)
     $(`tab-${t}`).tabIndex = t === name ? 0 : -1
     $(`${t}-view`).hidden = t !== name
   }
+  if (changed) makeRoom(true)
 }
-for (const [name, other] of [['ask', 'impact'], ['impact', 'ask']]) {
+for (const [i, name] of TABS.entries()) {
   $(`tab-${name}`).onclick = () => openTab(name)
-  $(`tab-${name}`).onkeydown = e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { openTab(other); $(`tab-${other}`).focus() } }
+  $(`tab-${name}`).onkeydown = e => {
+    const to = TABS[(i + { ArrowRight: 1, ArrowLeft: 2 }[e.key]) % 3]
+    if (to) { openTab(to); $(`tab-${to}`).focus() }
+  }
 }
-function suggest(questions) {
-  $('examples').replaceChildren(...questions.map(q => el('button', q, { onclick: () => { $('question').value = q; $('ask').requestSubmit() } })))
-}
-suggest(EXAMPLES)
+$('examples').replaceChildren(el('p', 'Good questions to start with', { className: 'dim' }), ...Object.entries(GUIDED).map(([step, title]) => el('button', title, { onclick: () => run({ step: +step }, title) })))
 $('show-tests').onchange = () => {
   const again = selected
   drawGraph()
@@ -428,18 +547,20 @@ $('shape').onclick = () => {
 
 // Tells the map which part of it the page covers.
 const narrow = matchMedia('(max-width: 860px)')
-function makeRoom() {
+const panelRoom = () => document.body.classList.contains('reading') ? Math.min(innerWidth * .52, 720) + 16 : 432 // as in style.css
+function makeRoom(fly = false) {
   const home = document.body.dataset.view === 'home', { height } = $('hero').getBoundingClientRect()
   if (home) $('world').style.height = height + 'px'; else $('world').style.height = ''
-  flat.left = home ? narrow.matches ? 0 : innerWidth * .48 : narrow.matches ? 0 : 432
+  flat.left = home ? narrow.matches ? 0 : innerWidth * .48 : narrow.matches ? 0 : panelRoom()
   if (world) {
-    world.inset = !home ? narrow.matches ? { left: 0, top: 50, bottom: 110 } : { left: 432, top: 30, bottom: 60 } : narrow.matches ? { left: 0, top: $('intro').offsetTop + $('intro').offsetHeight, bottom: 70 } : { left: innerWidth * .46, top: 10, bottom: 90 }
+    world.inset = !home ? narrow.matches ? document.body.classList.contains('reading') ? { left: 0, top: 0, bottom: 24 } : { left: 0, top: 50, bottom: 110 } : { left: panelRoom(), top: 30, bottom: 60 } : narrow.matches ? { left: 0, top: $('intro').offsetTop + $('intro').offsetHeight, bottom: 70 } : { left: innerWidth * .46, top: 10, bottom: 90 }
+    world.quiet = document.body.classList.contains('reading')
     if (world.idle !== home) world.setIdle(home)
   }
   map.userMoved = false
-  map.fit(false)
+  map.fit(fly === true)
 }
-new ResizeObserver(makeRoom).observe($('hero'))
+new ResizeObserver(() => makeRoom()).observe($('hero'))
 
 // ---- The start page's world: a real project, in which one file after another changes ----
 
@@ -502,7 +623,7 @@ async function startStory() {
     const scene = scenes[Math.floor(turn / 2) % scenes.length], show = turn++ % 2 === 0
     map.mark(show ? scene[1] : null)
     $('story-text').replaceChildren(...show
-      ? ['If ', el('strong', scene[0].split('/').pop()), ` changes: ${scene[2]} files use it directly, and `, el('strong', `${scene[1].size - 1 - scene[2]} more`), ' could follow.']
+      ? ['Change ', el('strong', scene[0].split('/').pop()), ' and ', el('strong', `${scene[1].size - 1} other files`), ' may need a check.']
       : [`This is ${nameOf(sample)}. Every building is a file.`])
     mine.timer = setTimeout(next, show ? 7000 : 2600)
   }
@@ -538,15 +659,15 @@ async function demoApi(path, body) {
   const { symbols, answers } = await load(id)
   if (url.pathname.endsWith('/symbols')) return Response.json(symbols.filter(s => s.qualname.toLowerCase().includes(q.get('q').toLowerCase())).sort((a, b) => a.qualname.length - b.qualname.length).slice(0, 20))
   if (path === '/answers') return Response.json(answers)
-  const a = answers.find(a => a.question === body.question && a.mode === body.mode)
+  const a = body.step != null ? answers.find(a => a.step === body.step && a.level === level) : answers.find(a => a.question === body.question && a.mode === $('ask').elements.mode.value)
+  if (!a) throw new Error('This was not recorded. Use the full app to ask it.')
   const events = [...a.steps, { type: 'sources', sources: a.sources }, { type: 'token', text: a.text }, { type: 'done', total_ms: a.total_ms }]
   return new Response(events.map(e => JSON.stringify(e) + '\n').join(''))
 }
 
 async function openDemo(id) {
-  const questions = [...new Set((await (await demoApi('/answers', { repo_id: id })).json()).map(a => a.question))]
+  const questions = [...new Set((await (await demoApi('/answers', { repo_id: id })).json()).filter(a => a.step == null).map(a => a.question))]
   $('question').replaceChildren(...questions.map(q => el('option', q)))
-  suggest(questions.slice(0, 5))
 }
 
 if (window.DEMO) {

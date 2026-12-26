@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from app import config, db, graph, indexer
-from app.answer import ask
+from app.answer import STEPS, ask, saved
 from app.llm import ModelError
 
 
@@ -92,8 +92,11 @@ _Files = TypeAdapter(dict[str, str])
 
 class QuestionIn(BaseModel):
     repo_id: int
-    question: str = Field(min_length=3, max_length=1000)
+    question: str = Field("", max_length=1000)
     mode: Literal["rag", "agent"] = "rag"
+    level: Literal["beginner", "learner", "developer"] = "developer"
+    step: int | None = Field(None, ge=0, lt=len(STEPS))  # a step of the guided path, instead of a question
+    path: str | None = None  # explain this file, instead of a question
 
 
 @app.get("/api/repos")
@@ -174,11 +177,22 @@ def ask_question(body: QuestionIn, who: str = Depends(visitor)):
     repo = owned(body.repo_id, who)
     if not repo["commit"]:
         raise HTTPException(409, "This repo is still being indexed")
-    spend(who, "questions", config.DAILY_QUESTIONS, 3 if body.mode == "agent" else 1)
+    question = body.question
+    if body.step is not None:
+        question = STEPS[body.step]
+    elif body.path is not None:
+        if indexer.file_text(body.repo_id, body.path) is None:
+            raise HTTPException(404, "No such file")
+        question = f"What does the file {body.path} do, and why does this project need it?"
+    elif len(question.strip()) < 3:
+        raise HTTPException(422, "Ask a question of at least 3 letters.")
+    how = (body.mode, body.level, body.step, body.path)
+    if not saved(repo, question, *how)[1]:  # an answer that is already there costs nothing
+        spend(who, "questions", config.DAILY_QUESTIONS, 3 if body.mode == "agent" else 1)
 
     def lines():
         try:
-            for event in ask(repo, body.question, body.mode):
+            for event in ask(repo, question, *how):
                 yield json.dumps(event) + "\n"
         except Exception as e:
             logging.exception("Answer failed")

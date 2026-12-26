@@ -86,6 +86,10 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 
 **Limits at several levels.** Per minute (in memory), per visitor per day and for everyone per day (in the database, so a restart does not reset them). A visitor can clear cookies to get a new id, so only the limit for everyone truly protects the free AI allowance. Adding and reading the counter is one statement: two requests at the same moment cannot both take the last place.
 
+**The summary is not found by searching.** "What is this project?" shares no meaning with any one function, so a vector search finds poor sources for it. Instead the model gets what a person would open first: the README, the list of folders with their files, and the files most others use. The folder list comes from the database, so the model describes real folders and cannot invent parts.
+
+**One question, three readers.** The level changes only the instructions, not the sources. It is part of the cache key, so each level has its own answer, and asking again is free. The scores in this guide were measured at the developer level.
+
 **The 3D world reuses the flat map's layout.** `map.js` decides where each file stands: files push each other apart, and dependencies pull like springs. `world.js` only builds, lights and animates what is there, with Three.js. So both maps always agree, and a device without 3D gets the flat one. The page draws only while something moves, to save battery, and lowers the sharpness on a slow device. The height of a building is real data: how many files use it.
 
 **No LangChain.** RAG here is a search, a string and an HTTP call. Writing it out keeps every step visible.

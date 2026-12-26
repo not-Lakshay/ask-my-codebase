@@ -27,7 +27,7 @@ class DependencyMap {
 
   start() {
     this.ctx = this.canvas.getContext('2d')
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { this.colors = null; this.draw() })
+    document.addEventListener('themechange', () => { this.colors = null; this.draw() })
   }
 
   // Turns files and links into nodes with a starting place; step() then moves them until they settle.

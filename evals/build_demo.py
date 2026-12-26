@@ -8,7 +8,7 @@ import shutil
 import time
 
 from app import db, graph
-from app.answer import Sources, _agent, _rag, collect
+from app.answer import READERS, STEPS, Sources, _agent, _rag, collect
 from app.indexer import index_repo, repo_dir
 from app.main import repo_file, repo_impact
 from evals.run import COMMIT, HERE, URL, build
@@ -41,6 +41,20 @@ def record(repo_id, url, questions):
     return answers
 
 
+def guide(repo_id, url):
+    """The summary and the guided path at every level, asked once and then kept in evals/results/."""
+    saved = HERE / "results" / f"guide-{url.rpartition('/')[2]}.json"
+    if not saved.exists():
+        answers = []
+        for step, question in enumerate(STEPS):
+            for level in READERS:
+                started = time.perf_counter()
+                result = collect(_rag(repo_id, question, Sources(), level, step=step))
+                answers.append({"step": step, "level": level, "total_ms": round((time.perf_counter() - started) * 1000), **result})
+        saved.write_text(json.dumps(answers, indent=1), "utf-8")
+    return json.loads(saved.read_text("utf-8"))
+
+
 def shown(path):
     """Left out: tests, docs and examples, which would make the download several times larger."""
     return path.startswith(("src/", "lib/")) or "/" not in path
@@ -65,6 +79,7 @@ for number, url in enumerate([*OTHERS, URL], 1):
                            (f"demo:{url}",))[0]["id"]
         index_repo(repo_id, url, commit)
         answers = record(repo_id, url, questions)
+    answers = answers + guide(repo_id, url)
     drawn = graph.file_graph(repo_id)
     symbols = [s for s in graph.find_symbols(repo_id, "", limit=100_000) if shown(s["path"])]
     impact = {s["id"]: repo_impact(repo_id, symbol_id=s["id"]) for s in symbols}

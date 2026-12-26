@@ -179,6 +179,33 @@ def test_ask_streams_caches_and_forgets_after_an_update(origin, monkeypatch):
     assert not ask()[-1]["cached"]
 
 
+def test_the_reader_level_the_guided_path_and_file_questions(index_files, monkeypatch):
+    repo_id = index_files({"README.md": "# Shop\nSells tea.", "shop/cart.py": "def add_item(): pass", "shop/pay.py": "from shop.cart import add_item\nadd_item()",
+                           "shop/__init__.py": "", "tests/test_cart.py": "x = 1"})
+    db.query("UPDATE repos SET commit = 'abc' WHERE id = %s", (repo_id,))
+    prompts = []
+
+    def chat(messages, tools=None):
+        prompts.append([m["content"] for m in messages])
+        yield {"message": {"content": "Tea [1]"}, "done": True}
+
+    monkeypatch.setattr(llm, "chat", chat)
+    client = TestClient(main.app)
+    ask = lambda **body: client.post("/api/ask", json={"repo_id": repo_id, **body})
+    assert ask(step=1, level="beginner").status_code == 200
+    rules, question = prompts[-1]
+    assert "never written code" in rules and "Sells tea." in question and "* `shop`: 3 files" in question and "* `tests`" in question
+    assert question.index("`shop`") < question.index("`tests`") and "shop/cart.py (used by 1 files)" in question
+
+    ask(step=1, level="developer")
+    ask(step=1, level="beginner")
+    assert len(prompts) == 2 and "a developer" in prompts[-1][0]  # each level has its own answer, and is asked only once
+
+    ask(path="shop/cart.py")
+    assert "def add_item" in prompts[-1][1] and "1 files use shop/cart.py directly: shop/pay.py" in prompts[-1][1]
+    assert [ask(path="../secret").status_code, ask().status_code, ask(step=9).status_code, ask(question="What?", level="x").status_code] == [404, 422, 422, 422]
+
+
 def test_agent_uses_tools_then_answers_and_cannot_read_outside_the_repo(origin, monkeypatch):
     url, commit = origin
     commit(login="def check_password(): pass")

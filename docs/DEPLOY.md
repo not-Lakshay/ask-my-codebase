@@ -44,7 +44,7 @@ If something fails, open **Logs** in Render. "AI service: 401" means `AI_KEY` or
 ## What is different online
 
 - **Private projects.** Each browser gets a secret id in a cookie. Clearing cookies loses access to its projects. There are no accounts.
-- **Daily limits.** 15 questions per visitor and 100 in total, where an agent answer counts as 3. 5 projects per visitor and 30 in total. They are in [`app/config.py`](../app/config.py).
+- **Daily limits.** 25 questions per visitor and 100 in total, where an agent answer counts as 3 and a repeated question as 0. Opening a new project uses 2, for its summary. 5 projects per visitor and 30 in total. They are in [`app/config.py`](../app/config.py).
 - **Smaller projects.** Up to 1,000 text files, 3 MB of text and 5,000 pieces.
 - **Old projects go away** after 7 days without a visit, or sooner if the database is nearly full.
 - **Code leaves the computer.** It is stored at Neon and sent to Cloudflare, which says it [does not train on it](https://developers.cloudflare.com/workers-ai/platform/data-usage/). The page tells visitors this.
