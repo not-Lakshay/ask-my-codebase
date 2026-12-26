@@ -4,10 +4,33 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": "app/static",
-  "rewrites": [
+  "routes": [
     {
-      "source": "/api/:path*",
-      "destination": "https://codebase-intelligence-ch5t.onrender.com/api/:path*"
+      "src": "/(.*)",
+      "headers": {
+        "Content-Security-Policy": "frame-ancestors 'none'",
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin"
+      },
+      "continue": true
+    },
+    {
+      "src": "/api/(.*)",
+      "dest": "https://codebase-intelligence-ch5t.onrender.com/api/$1",
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": {
+            "key": "x-proxy-secret"
+          },
+          "args": "$PROXY_SECRET",
+          "env": [
+            "PROXY_SECRET"
+          ]
+        }
+      ]
     }
   ]
 }

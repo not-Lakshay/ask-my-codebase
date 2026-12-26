@@ -1,3 +1,5 @@
+import hashlib
+import ipaddress
 import json
 import logging
 import secrets
@@ -31,15 +33,52 @@ async def lifespan(app):
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Codebase Intelligence", lifespan=lifespan)
 
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    """No other site may show this one in a frame, and browsers must not guess file types."""
+    response = await call_next(request)
+    response.headers.update(PROTECTION)
+    return response
+
+
+PROTECTION = {
+    "Content-Security-Policy": "frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
 # shortcut: counts live in this process, move them to Redis when running more than one
 _recent = defaultdict(deque)
+
+
+def address(request: Request):
+    """The visitor's network address, only from headers that a visitor cannot fake."""
+    # Cloudflare, in front of Render, sets this one itself and refuses requests that bring their own.
+    found = request.headers.get("cf-connecting-ip") or request.client.host
+    if config.PROXY_SECRET and secrets.compare_digest(request.headers.get("x-proxy-secret", "").encode(), config.PROXY_SECRET.encode()):
+        # The page is on Vercel, which passes requests on. It puts the visitor first, whatever they sent themselves.
+        found = request.headers.get("x-forwarded-for", found).split(",")[0].strip()
+    try:
+        ip = ipaddress.ip_address(found)
+    except ValueError:
+        return found
+    # One home connection gets a whole /64 of IPv6 addresses, so that counts as one visitor.
+    return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else found
+
+
+def address_id(request: Request):
+    """Stands for the address in the database, which should not hold real ones."""
+    key = hashlib.sha256((config.DATABASE_URL or "").encode()).digest()
+    return "address:" + hashlib.blake2b(address(request).encode(), key=key, digest_size=16).hexdigest()
 
 
 def rate_limit(request: Request):
     """Sliding window: at most N requests per client in any 60 seconds."""
     if len(_recent) > 10_000:
         _recent.clear()  # so that a flood of addresses cannot fill the memory
-    now, calls = time.monotonic(), _recent[request.client.host]
+    now, calls = time.monotonic(), _recent[address(request)]
     while calls and calls[0] <= now - 60:
         calls.popleft()
     if len(calls) >= config.RATE_LIMIT_PER_MINUTE:
@@ -69,11 +108,11 @@ def owned(repo_id: int, who: str = Depends(visitor)):
     return repo[0]
 
 
-def spend(who, what, limits, amount=1):
+def spend(request, who, what, limits, amount=1):
     """Count something towards today's limits, or refuse it."""
     if not config.PUBLIC:
         return
-    for name, limit in zip((who, "everyone"), limits):
+    for name, limit in zip((who, address_id(request), "everyone"), limits):
         # Adding and reading in one statement: requests that arrive together cannot slip past the limit.
         used = db.query(
             """INSERT INTO daily VALUES ((now() AT TIME ZONE 'utc')::date, %s, %s, %s)
@@ -111,13 +150,13 @@ def list_repos(who: str = Depends(visitor)):
 
 
 @app.post("/api/repos", status_code=202, dependencies=[Depends(rate_limit)])
-def add_repo(body: RepoIn, who: str = Depends(visitor)):
+def add_repo(body: RepoIn, request: Request, who: str = Depends(visitor)):
     """Queue indexing and return at once. Posting the same URL again refreshes that repo."""
     try:
         url = indexer.clean_url(body.url)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    spend(who, "projects", config.DAILY_PROJECTS)
+    spend(request, who, "projects", config.DAILY_PROJECTS)
     return {"id": indexer.enqueue(url, who)}
 
 
@@ -159,7 +198,7 @@ async def upload(request: Request, name: str, who: str = Depends(visitor)):
             files = {path: text.encode() for path, text in _Files.validate_json(bytes(body)).items()}
         else:
             files = indexer.files_in_zip(body)
-        spend(who, "projects", config.DAILY_PROJECTS)
+        spend(request, who, "projects", config.DAILY_PROJECTS)
         return indexer.add_upload(name, files, who)
 
     try:
@@ -180,7 +219,7 @@ def repo_file(repo_id: int, path: str):
 
 
 @app.post("/api/ask", dependencies=[Depends(rate_limit)])
-def ask_question(body: QuestionIn, who: str = Depends(visitor)):
+def ask_question(body: QuestionIn, request: Request, who: str = Depends(visitor)):
     """Stream the answer as one JSON event per line."""
     repo = owned(body.repo_id, who)
     if not repo["commit"]:
@@ -196,7 +235,7 @@ def ask_question(body: QuestionIn, who: str = Depends(visitor)):
         raise HTTPException(422, "Ask a question of at least 3 letters.")
     how = (body.mode, body.level, body.step, body.path)
     if not saved(repo, question, *how)[1]:  # an answer that is already there costs nothing
-        spend(who, "questions", config.DAILY_QUESTIONS, 3 if body.mode == "agent" else 1)
+        spend(request, who, "questions", config.DAILY_QUESTIONS, 3 if body.mode == "agent" else 1)
 
     def lines():
         try:

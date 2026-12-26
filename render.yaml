@@ -6,8 +6,7 @@ services:
     plan: free
     region: singapore
     buildCommand: uv sync --frozen --no-default-groups
-    # Render's proxy puts the visitor's address in a header; the last option makes the app believe it.
-    startCommand: .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips '*'
+    startCommand: .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /
     envVars:
       - key: PYTHON_VERSION
@@ -25,4 +24,6 @@ services:
       - key: AI_KEY
         sync: false
       - key: DATABASE_URL
+        sync: false
+      - key: PROXY_SECRET # the same long random value as in Vercel, see docs/DEPLOY.md
         sync: false

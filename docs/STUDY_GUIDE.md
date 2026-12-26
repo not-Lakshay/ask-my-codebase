@@ -84,7 +84,7 @@ Agent mode replaces the single search with a loop: the model picks a tool, reads
 
 **A secret id instead of accounts.** Online, each browser gets a long random id in a cookie, and every project belongs to one id. Every request checks the owner in one place, `owned`. Someone else's project gives the same "not found" as one that does not exist, so nobody can even learn that it is there. The price: no password to lose, but clearing cookies loses the projects.
 
-**Limits at several levels.** Per minute (in memory), per visitor per day and for everyone per day (in the database, so a restart does not reset them). A visitor can clear cookies to get a new id, so only the limit for everyone truly protects the free AI allowance. Adding and reading the counter is one statement: two requests at the same moment cannot both take the last place.
+**Limits at several levels.** Per minute (in memory), then per visitor, per network address and for everyone per day (in the database, so a restart does not reset them). A visitor can clear cookies to get a new id, so the limit per address stops one person from using up the share of everyone. The address comes only from headers that visitors cannot fake. Adding and reading the counter is one statement: two requests at the same moment cannot both take the last place.
 
 **The summary is not found by searching.** "What is this project?" shares no meaning with any one function, so a vector search finds poor sources for it. Instead the model gets what a person would open first: the README, the list of folders with their files, and the files most others use. The folder list comes from the database, so the model describes real folders and cannot invent parts.
 

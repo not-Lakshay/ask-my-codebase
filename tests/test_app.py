@@ -76,6 +76,7 @@ def test_rate_limit_blocks_then_recovers(monkeypatch):
 
     class Request:
         client = Client
+        headers = {}
 
     now = [1000.0]
     monkeypatch.setattr(main.time, "monotonic", lambda: now[0])

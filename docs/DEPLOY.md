@@ -35,7 +35,7 @@ After the build, the app is at an address ending in `.onrender.com`. Every push 
 
 ## 4. Vercel: the page (optional)
 
-The app works at its Render address. But while Render's server sleeps, nothing can be shown there. So the page is also served by [Vercel](https://vercel.com), which never sleeps, and [`vercel.json`](../vercel.json) passes everything under `/api` on to Render. To set it up, put your Render address into `vercel.json` and import this repo in Vercel. Then share the Vercel address. The two addresses do not share projects, because each has its own cookie.
+The app works at its Render address. But while Render's server sleeps, nothing can be shown there. So the page is also served by [Vercel](https://vercel.com), which never sleeps, and [`vercel.json`](../vercel.json) passes everything under `/api` on to Render. To set it up, put your Render address into `vercel.json` and import this repo in Vercel. Then make up a long random value and save it as `PROXY_SECRET` in both Vercel and Render. It lets the app believe the visitor addresses Vercel reports; without it, everybody who comes through Vercel shares the limits of a few addresses. Then share the Vercel address. The two addresses do not share projects, because each has its own cookie.
 
 ## Check it
 
@@ -48,7 +48,7 @@ If something fails, open **Logs** in Render. "AI service: 401" means `AI_KEY` or
 ## What is different online
 
 - **Private projects.** Each browser gets a secret id in a cookie. Clearing cookies loses access to its projects. There are no accounts.
-- **Daily limits.** 25 questions per visitor and 100 in total, where an agent answer counts as 3 and a repeated question as 0. Opening a new project uses 2, for its summary. 5 projects per visitor and 30 in total. They are in [`app/config.py`](../app/config.py).
+- **Daily limits.** 25 questions per visitor, 50 per network address and 100 in total, where an agent answer counts as 3 and a repeated question as 0. Opening a new project uses 2, for its summary. 5 projects per visitor, 10 per network address and 30 in total. They are in [`app/config.py`](../app/config.py).
 - **Smaller projects.** Up to 1,000 text files, 3 MB of text and 5,000 pieces.
 - **Old projects go away** after 7 days without a visit, or sooner if the database is nearly full.
 - **Code leaves the computer.** It is stored at Neon and sent to Cloudflare, which says it [does not train on it](https://developers.cloudflare.com/workers-ai/platform/data-usage/). The page tells visitors this.
